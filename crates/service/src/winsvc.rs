@@ -1,15 +1,17 @@
 //! Windows service lifecycle: install, uninstall and startup from the SCM.
 
 use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::{bail, Context, Result};
 use router_common::SERVICE_NAME;
 use tokio::sync::watch;
 use tracing::{error, info, warn};
 use windows_service::service::{
-    ServiceAccess, ServiceAction, ServiceActionType, ServiceControl, ServiceControlAccept,
+    Service, ServiceAccess, ServiceAction, ServiceActionType, ServiceControl, ServiceControlAccept,
     ServiceErrorControl, ServiceExitCode, ServiceFailureActions, ServiceFailureResetPeriod,
     ServiceInfo, ServiceStartType, ServiceState, ServiceStatus, ServiceType,
 };
@@ -19,7 +21,7 @@ use windows_service::{define_windows_service, service_dispatcher};
 
 use crate::rules::data_dir;
 
-const DISPLAY_NAME: &str = "Router - Per-App Internet";
+const DISPLAY_NAME: &str = "App-Router";
 const DESCRIPTION: &str =
     "Lets you choose which internet connection (Wi-Fi, hotspot, Ethernet) each application uses.";
 
@@ -70,7 +72,7 @@ fn run_service() -> Result<()> {
 
     let result = tokio::runtime::Runtime::new()
         .context("failed to start tokio")
-        .and_then(|rt| rt.block_on(crate::run_core(rx, true)));
+        .and_then(|rt| rt.block_on(crate::run_core(rx, false)));
 
     // Non-zero code on error: the SCM counts it as a crash and restarts us per the recovery settings.
     let code = if result.is_ok() { 0 } else { 1 };
@@ -95,28 +97,119 @@ fn init_file_logging() {
     }
 }
 
+/// Files that make up the app; they live side by side.
+const SERVICE_EXE: &str = "router-service.exe";
+const UI_EXE: &str = "app-router.exe";
+const FILES: [&str; 3] = [SERVICE_EXE, UI_EXE, "wintun.dll"];
+
+fn install_dir() -> PathBuf {
+    std::env::var_os("ProgramFiles")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\Program Files"))
+        .join("App-Router")
+}
+
+/// Copies the app into Program Files. The service runs as SYSTEM, so its files must
+/// not be in a folder that any program of the user can write to.
+fn copy_files(target: &Path) -> Result<()> {
+    let exe = std::env::current_exe()?;
+    let source = exe.parent().context("no exe directory")?;
+    if source.canonicalize().ok() == target.canonicalize().ok() {
+        return Ok(());
+    }
+    std::fs::create_dir_all(target)?;
+    for name in FILES {
+        let (from, to) = (source.join(name), target.join(name));
+        if !from.exists() {
+            bail!("{} is missing", from.display());
+        }
+        // A running exe can't be overwritten, but it can be renamed out of the way.
+        let old = to.with_extension("old");
+        let _ = std::fs::remove_file(&old);
+        if to.exists() {
+            std::fs::rename(&to, &old)?;
+        }
+        std::fs::copy(&from, &to).with_context(|| format!("failed to copy {name}"))?;
+        let _ = std::fs::remove_file(&old);
+    }
+    Ok(())
+}
+
+fn shortcut() -> PathBuf {
+    std::env::var_os("ProgramData")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"))
+        .join(r"Microsoft\Windows\Start Menu\Programs\App-Router.lnk")
+}
+
+fn create_shortcut(target: &Path) -> Result<()> {
+    let script = format!(
+        "$s=(New-Object -ComObject WScript.Shell).CreateShortcut('{}');$s.TargetPath='{}';$s.Save()",
+        shortcut().display(),
+        target.display()
+    );
+    let status = Command::new("powershell")
+        .args(["-NoProfile", "-NonInteractive", "-Command", &script])
+        .status()?;
+    if !status.success() {
+        bail!("powershell exited with {status}");
+    }
+    Ok(())
+}
+
+/// Stops the service and waits up to 5 s.
+fn stop(service: &Service) -> Result<()> {
+    if service.query_status()?.current_state != ServiceState::Stopped {
+        service.stop()?;
+        for _ in 0..50 {
+            if service.query_status()?.current_state == ServiceState::Stopped {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+    Ok(())
+}
+
+/// Installs the app, or updates and restarts it if it is already installed.
 pub fn install() -> Result<()> {
     let manager = ServiceManager::local_computer(
         None::<&str>,
         ServiceManagerAccess::CONNECT | ServiceManagerAccess::CREATE_SERVICE,
     )
     .context("cannot access the Service Control Manager (run as administrator)")?;
+    let access = ServiceAccess::CHANGE_CONFIG
+        | ServiceAccess::QUERY_STATUS
+        | ServiceAccess::START
+        | ServiceAccess::STOP;
+    let existing = manager.open_service(SERVICE_NAME, access).ok();
+    if let Some(service) = &existing {
+        stop(service).context("failed to stop the running service")?;
+    }
 
+    let dir = install_dir();
+    copy_files(&dir)?;
     let info = ServiceInfo {
         name: SERVICE_NAME.into(),
         display_name: DISPLAY_NAME.into(),
         service_type: ServiceType::OWN_PROCESS,
         start_type: ServiceStartType::AutoStart,
         error_control: ServiceErrorControl::Normal,
-        executable_path: std::env::current_exe()?,
+        executable_path: dir.join(SERVICE_EXE),
         launch_arguments: vec!["service".into()],
         dependencies: vec![],
         account_name: None, // LocalSystem
         account_password: None,
     };
-    let service = manager
-        .create_service(&info, ServiceAccess::CHANGE_CONFIG | ServiceAccess::START)
-        .context("failed to create the service (it may already be installed)")?;
+    let service = match existing {
+        Some(service) => {
+            service.change_config(&info)?;
+            service
+        }
+        None => manager
+            .create_service(&info, access)
+            .context("failed to create the service")?,
+    };
     service.set_description(DESCRIPTION)?;
 
     // Restart automatically 5 s after a crash.
@@ -147,7 +240,10 @@ pub fn install() -> Result<()> {
     service
         .start::<&str>(&[])
         .context("failed to start the service")?;
-    println!("'{SERVICE_NAME}' installed and started.");
+    if let Err(e) = create_shortcut(&dir.join(UI_EXE)) {
+        warn!("failed to create the Start menu shortcut: {e:#}");
+    }
+    println!("Installed to {} and started.", dir.display());
     Ok(())
 }
 
@@ -161,19 +257,15 @@ pub fn uninstall() -> Result<()> {
         )
         .context("service not found")?;
 
-    if service.query_status()?.current_state != ServiceState::Stopped {
-        service.stop()?;
-        for _ in 0..50 {
-            if service.query_status()?.current_state == ServiceState::Stopped {
-                break;
-            }
-            std::thread::sleep(Duration::from_millis(100));
-        }
-    }
+    stop(&service)?;
     service.delete()?;
     if router_sys::firewall::rule_exists() {
         router_sys::firewall::remove_rule()?;
     }
-    println!("'{SERVICE_NAME}' removed.");
+    let _ = std::fs::remove_file(shortcut());
+    println!(
+        "Service removed. You can now delete {}.",
+        install_dir().display()
+    );
     Ok(())
 }

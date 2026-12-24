@@ -24,15 +24,15 @@ if not exist "%BIN%\wintun.dll" (
     powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\fetch-wintun.ps1"
 )
 set "SVC=%BIN%\router-service.exe"
-title Router
+title App-Router
 
 :menu
 cls
 echo ==================================================
-echo   Router - Per-App Internet
+echo   App-Router tools
 echo ==================================================
 echo.
-echo   1. Start the app (routing + UI)
+echo   1. Start without installing (routing + panel)
 echo   2. Engine test
 echo   3. Engine test (with a specific adapter)
 echo   4. List adapters
@@ -63,7 +63,7 @@ echo.
 echo Opening the UI. Routing runs in this window.
 echo To stop, press Ctrl+C in this window; networking returns to normal right away.
 echo.
-start "" "%BIN%\router-ui.exe"
+start "" "%BIN%\app-router.exe"
 "%SVC%" run --engine
 echo.
 echo Routing stopped.

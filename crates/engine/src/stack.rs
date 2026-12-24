@@ -20,7 +20,7 @@ use crate::nat::{NatEntry, TcpNat};
 use crate::packet::{
     self, IPV4_HEADER_LEN, PROTO_TCP, PROTO_UDP, TCP_ACK, TCP_SYN, UDP_HEADER_LEN,
 };
-use crate::policy::{Flow, Policy, Proto, Route};
+use crate::policy::{Decision, Flow, Policy, Proto, Route};
 use crate::tun::Tun;
 
 /// The TUN's own address. 198.18.0.0/15 is reserved for benchmarking (RFC 2544),
@@ -307,11 +307,14 @@ impl Shared {
     }
 }
 
-async fn decide(policy: &Arc<dyn Policy>, flow: Flow) -> Route {
+async fn decide(policy: &Arc<dyn Policy>, flow: Flow) -> Decision {
     let policy = policy.clone();
     tokio::task::spawn_blocking(move || policy.route(&flow))
         .await
-        .unwrap_or(Route::Block)
+        .unwrap_or(Decision {
+            route: Route::Block,
+            app: None,
+        })
 }
 
 async fn tcp_accept_loop(shared: Arc<Shared>, policy: Arc<dyn Policy>, listener: TcpListener) {
@@ -351,12 +354,14 @@ async fn relay_tcp(
         app: SocketAddrV4::new(TUN_IP, entry.app_port),
         dst: entry.dst,
     };
-    let Route::Interface(if_index) = decide(policy, flow).await else {
+    let decision = decide(policy, flow).await;
+    let Route::Interface(if_index) = decision.route else {
         debug!(dst = %entry.dst, "TCP blocked");
+        let _ = inbound.set_zero_linger();
         return;
     };
     // Registered before connecting, so a dead adapter can't leave us waiting for the timeout.
-    let (_flow, mut kill) = flows.register(if_index, Proto::Tcp);
+    let (_flow, mut kill) = flows.register(&decision, Proto::Tcp);
 
     let connect = tokio::time::timeout(
         CONNECT_TIMEOUT,
@@ -375,7 +380,7 @@ async fn relay_tcp(
             }
         },
         _ = &mut kill => {
-            debug!(dst = %entry.dst, if_index, "adapter unavailable while connecting, TCP connection reset");
+            debug!(dst = %entry.dst, if_index, "torn down while connecting, TCP connection reset");
             None
         }
     };
@@ -397,7 +402,7 @@ async fn relay_tcp(
         _ = &mut kill => true,
     };
     if killed {
-        debug!(dst = %entry.dst, if_index, "adapter unavailable, TCP connection reset");
+        debug!(dst = %entry.dst, if_index, "torn down, TCP connection reset");
         let _ = inbound.set_zero_linger();
     }
 }
@@ -453,7 +458,11 @@ async fn udp_session(
         app: SocketAddrV4::new(TUN_IP, app_port),
         dst: first.dst,
     };
-    let opened = match decide(&policy, flow).await {
+    let decision = decide(&policy, flow).await;
+    // Ending the session is enough to switch adapters: the app's next datagram opens
+    // a new session with a fresh routing decision.
+    let (_flow, mut kill) = shared.flows.register(&decision, Proto::Udp);
+    let opened = match decision.route {
         Route::Interface(if_index) => match bind::bind_udp(false, if_index).await {
             Ok(sock) => Some((sock, if_index)),
             Err(e) => {
@@ -465,13 +474,14 @@ async fn udp_session(
     };
     let Some((sock, if_index)) = opened else {
         // Blocked session: swallow packets so we don't re-decide on every packet.
-        while let Ok(Some(_)) = tokio::time::timeout(idle, rx.recv()).await {}
+        let swallow =
+            async { while let Ok(Some(_)) = tokio::time::timeout(idle, rx.recv()).await {} };
+        tokio::select! {
+            _ = swallow => {}
+            _ = &mut kill => {}
+        }
         return;
     };
-    // Ending the session is enough to fail over: the app's next datagram opens a
-    // new session with a fresh routing decision.
-    let (_flow, mut kill) = shared.flows.register(if_index, Proto::Udp);
-
     if let Err(e) = sock.send_to(&first.payload, first.dst).await {
         debug!(app_port, if_index, "UDP send failed, ending session: {e}");
         return;
@@ -498,7 +508,7 @@ async fn udp_session(
                 }
             }
             _ = &mut kill => {
-                debug!(app_port, if_index, "adapter unavailable, UDP session ended");
+                debug!(app_port, if_index, "torn down, UDP session ended");
                 return;
             }
             _ = tokio::time::sleep(idle) => return,

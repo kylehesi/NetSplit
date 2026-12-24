@@ -1,146 +1,537 @@
-import { Button, ComboBox, ListView, Palette } from "std-widgets.slint";
+import { ListView, Palette } from "std-widgets.slint";
 
-export struct AdapterRow {
-    title: string,
-    subtitle: string,
-    connected: bool,
-    internet: bool,
+/// One internet connection, shown as a card and as a choice on every app row.
+export struct Connection {
+    label: string, // short, e.g. "Phone"
+    name: string, // network name, e.g. "Home-5G"
+    speed: string,
+    detail: string,
+    tint: color,
+    available: bool,
 }
 
 export struct AppRow {
     exe: string,
-    detail: string,
+    name: string,
+    icon: image,
+    // 0 = automatic, 1..n = connections[choice - 1], n + 1 = no internet
     choice: int,
     running: bool,
 }
 
-component StatusDot inherits Rectangle {
-    in property <color> dot-color;
-    width: 10px;
-    height: 10px;
-    border-radius: 5px;
-    background: dot-color;
+export enum Screen { loading, setup, main }
+
+global Theme {
+    out property <color> panel: #262726;
+    out property <color> well: #1a1b1a;
+    out property <color> line: #454645;
+    out property <color> hover: #353635;
+    out property <color> text: #f4f4f4;
+    out property <color> soft: #c3c5c3;
+    out property <color> on-tint: #151615;
+    out property <color> link: #8fc1ff;
+    out property <color> off: #8d908d;
+    out property <color> warning: #ffb27a;
+}
+
+/// Focusable, clickable base for everything below.
+component Clickable {
+    in property <string> label;
+    in property <bool> checkable;
+    in property <bool> checked;
+    in property <length> radius: 4px;
+    out property <bool> hovered: touch.has-hover;
+    callback clicked;
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-checkable: root.checkable;
+    accessible-checked: root.checked;
+    accessible-action-default => { root.clicked(); }
+
+    touch := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+    focus := FocusScope {
+        focus-on-click: false;
+        key-pressed(event) => {
+            if (event.text == " " || event.text == "\n") {
+                root.clicked();
+                return accept;
+            }
+            reject
+        }
+    }
+    @children
+    if focus.has-focus: Rectangle {
+        border-width: 2px;
+        border-color: Theme.text;
+        border-radius: root.radius;
+    }
+}
+
+component Link inherits Clickable {
+    height: 32px;
+    width: text.preferred-width;
+    text := Text {
+        text: root.label;
+        color: root.hovered ? #c2ddff : Theme.link;
+        vertical-alignment: center;
+    }
+}
+
+component Switch inherits Clickable {
+    width: 44px;
+    height: 32px;
+    radius: 11px;
+    checkable: true;
+    Rectangle {
+        height: 22px;
+        border-radius: 11px;
+        background: root.checked ? Theme.link : #5b5d5b;
+        animate background { duration: 120ms; }
+        Rectangle {
+            x: root.checked ? parent.width - self.width - 4px : 4px;
+            width: 14px;
+            height: 14px;
+            border-radius: 7px;
+            background: root.checked ? #14212e : Theme.text;
+            animate x { duration: 120ms; easing: ease-out; }
+        }
+    }
+}
+
+component PrimaryButton inherits Clickable {
+    height: 40px;
+    Rectangle {
+        border-radius: 4px;
+        background: root.hovered ? #c2ddff : Theme.link;
+        Text {
+            text: root.label;
+            color: Theme.on-tint;
+            font-weight: 600;
+        }
+    }
+}
+
+component WindowButton inherits Clickable {
+    in property <string> icon;
+    width: 32px;
+    height: 32px;
+    Rectangle {
+        border-radius: 4px;
+        background: root.hovered ? Theme.hover : transparent;
+        Path {
+            width: 10px;
+            height: 10px;
+            viewbox-width: 10;
+            viewbox-height: 10;
+            commands: root.icon;
+            stroke: Theme.soft;
+            stroke-width: 1.2px;
+        }
+    }
+}
+
+component Segment inherits Clickable {
+    in property <color> tint;
+    checkable: true;
+    height: 34px;
+    Rectangle {
+        border-radius: 4px;
+        background: root.checked ? root.tint : root.hovered ? Theme.hover : transparent;
+        Text {
+            width: parent.width;
+            text: root.label;
+            horizontal-alignment: center;
+            font-size: 13px;
+            font-weight: root.checked ? 600 : 400;
+            color: root.checked ? Theme.on-tint : Theme.soft;
+            overflow: elide;
+        }
+    }
+}
+
+component Card {
+    in property <Connection> connection;
+    VerticalLayout {
+        width: root.width;
+        padding: 12px;
+        padding-left: 16px;
+        spacing: 1px;
+        Text {
+            text: root.connection.name;
+            color: root.connection.available ? root.connection.tint : Theme.off;
+            font-weight: 600;
+            overflow: elide;
+        }
+        Text {
+            text: root.connection.speed;
+            font-size: 20px;
+            font-weight: 600;
+            overflow: elide;
+        }
+        Text {
+            text: root.connection.detail;
+            color: Theme.soft;
+            font-size: 13px;
+            overflow: elide;
+        }
+    }
+}
+
+component Divider inherits Rectangle {
+    height: 1px;
+    background: Theme.line;
+}
+
+component SettingsRow inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> note;
+    padding-left: 16px;
+    padding-right: 16px;
+    padding-top: 12px;
+    padding-bottom: 12px;
+    spacing: 16px;
+    VerticalLayout {
+        horizontal-stretch: 1;
+        alignment: center;
+        spacing: 2px;
+        Text { text: root.title; }
+        if root.note != "": Text {
+            text: root.note;
+            color: Theme.soft;
+            font-size: 13px;
+            wrap: word-wrap;
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        @children
+    }
 }
 
 export component MainWindow inherits Window {
-    title: "Router - Per-App Internet";
-    preferred-width: 860px;
-    preferred-height: 640px;
-    min-width: 560px;
-    min-height: 420px;
+    title: "App-Router";
+    icon: @image-url("app.png");
+    no-frame: true;
+    background: transparent;
+    width: 428px;
+    height: 556px;
+    default-font-family: "Segoe UI";
+    default-font-size: 14px;
 
-    in property <bool> service-online;
-    in property <string> status-text;
-    in property <[AdapterRow]> adapters;
-    in property <[string]> choices;
+    in property <Screen> screen: Screen.loading;
+    in-out property <bool> routing;
+    in property <bool> busy;
+    /// One line under the cards: an error, or something the user should know.
+    in property <string> notice;
+    in property <bool> notice-is-error;
+    in property <[Connection]> connections;
     in property <[AppRow]> apps;
+    in property <string> version;
+    in property <string> setup-note;
+    in-out property <bool> all-apps;
+    in-out property <bool> settings-open;
+    in-out property <bool> start-with-windows;
 
+    callback set-routing(bool);
     callback assign(string, int);
-    callback refresh();
+    callback set-up();
+    callback hide-to-tray();
+    callback toggle-start-with-windows(bool);
+    callback view-changed();
+    callback quit();
 
-    VerticalLayout {
-        padding: 16px;
-        spacing: 12px;
-
-        HorizontalLayout {
-            spacing: 12px;
-            Text {
-                text: "Router";
-                font-size: 22px;
-                font-weight: 700;
-                vertical-alignment: center;
-            }
-            Rectangle { horizontal-stretch: 1; }
-            StatusDot {
-                y: (parent.height - self.height) / 2;
-                dot-color: root.service-online ? #2e9d50 : #d13438;
-            }
-            Text {
-                text: root.status-text;
-                vertical-alignment: center;
-            }
-            Button {
-                text: "Refresh";
-                clicked => { root.refresh(); }
-            }
+    // Win+Down and friends: minimizing goes to the tray too.
+    changed minimized => {
+        if (self.minimized) {
+            root.hide-to-tray();
         }
+    }
 
-        Text {
-            text: "Internet connections";
-            font-size: 15px;
-            font-weight: 600;
-        }
+    Rectangle {
+        background: Theme.panel;
+        border-radius: 8px;
+        border-width: 1px;
+        border-color: Theme.line;
+        clip: true;
 
         VerticalLayout {
-            spacing: 6px;
-            for adapter in root.adapters: Rectangle {
-                background: Palette.alternate-background;
-                border-radius: 6px;
+            padding: 1px;
+
+            WindowMoveArea {
+                height: 52px;
                 HorizontalLayout {
-                    padding: 10px;
+                    padding-left: 16px;
+                    padding-right: 8px;
                     spacing: 10px;
-                    StatusDot {
-                        y: (parent.height - self.height) / 2;
-                        dot-color: adapter.internet ? #2e9d50 : adapter.connected ? #c19c00 : #8a8886;
-                    }
-                    VerticalLayout {
-                        Text {
-                            text: adapter.title;
-                            font-weight: 600;
-                        }
-                        Text {
-                            text: adapter.subtitle;
-                            font-size: 12px;
-                            opacity: 0.7;
-                        }
-                    }
-                }
-            }
-            if root.adapters.length == 0: Text {
-                text: root.service-online ? "No adapters found." : "Cannot connect to the service.";
-                opacity: 0.7;
-            }
-        }
-
-        Text {
-            text: "Applications";
-            font-size: 15px;
-            font-weight: 600;
-        }
-
-        ListView {
-            vertical-stretch: 1;
-            for app in root.apps: HorizontalLayout {
-                padding: 6px;
-                padding-right: 18px; // room for the scrollbar
-                spacing: 12px;
-                VerticalLayout {
-                    horizontal-stretch: 1;
-                    alignment: center;
                     Text {
-                        text: app.exe;
+                        text: "App-Router";
+                        font-size: 16px;
                         font-weight: 600;
-                        opacity: app.running ? 1.0 : 0.6;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
                     }
-                    Text {
-                        text: app.detail;
-                        font-size: 12px;
-                        opacity: 0.7;
+                    if root.screen == Screen.main: Text {
+                        text: root.busy ? (root.routing ? "Turning on" : "Turning off") : root.routing ? "Routing on" : "Routing off";
+                        color: Theme.soft;
+                        vertical-alignment: center;
+                    }
+                    if root.screen == Screen.main: VerticalLayout {
+                        alignment: center;
+                        Switch {
+                            label: "Routing";
+                            checked: root.routing;
+                            clicked => {
+                                if (!root.busy) {
+                                    root.set-routing(!root.routing);
+                                }
+                            }
+                        }
+                    }
+                    HorizontalLayout {
+                        VerticalLayout {
+                            alignment: center;
+                            WindowButton {
+                                label: "Minimize to tray";
+                                icon: "M 0 5 L 10 5";
+                                clicked => { root.hide-to-tray(); }
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            WindowButton {
+                                label: "Close to tray";
+                                icon: "M 0 0 L 10 10 M 10 0 L 0 10";
+                                clicked => { root.hide-to-tray(); }
+                            }
+                        }
                     }
                 }
-                ComboBox {
-                    width: 300px;
-                    model: root.choices;
-                    current-index <=> app.choice;
-                    selected => { root.assign(app.exe, self.current-index); }
+            }
+            Divider { }
+
+            if root.screen == Screen.loading: Text {
+                vertical-stretch: 1;
+                text: "Connecting to the service";
+                color: Theme.soft;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+
+            if root.screen == Screen.setup: VerticalLayout {
+                vertical-stretch: 1;
+                alignment: center;
+                padding: 32px;
+                spacing: 12px;
+                Text {
+                    text: "One-time setup";
+                    font-size: 20px;
+                    font-weight: 600;
+                }
+                Text {
+                    text: "App-Router needs a background service to steer traffic. Windows asks for administrator permission once, then the app runs without it.";
+                    color: Theme.soft;
+                    wrap: word-wrap;
+                }
+                if root.setup-note != "": Text {
+                    text: root.setup-note;
+                    color: Theme.warning;
+                    wrap: word-wrap;
+                }
+                Rectangle { height: 4px; }
+                PrimaryButton {
+                    label: root.busy ? "Setting up" : "Set up";
+                    clicked => {
+                        if (!root.busy) {
+                            root.set-up();
+                        }
+                    }
+                }
+            }
+
+            if root.screen == Screen.main && !root.settings-open: VerticalLayout {
+                vertical-stretch: 1;
+                if root.connections.length > 0: HorizontalLayout {
+                    for connection[i] in root.connections: Rectangle {
+                        horizontal-stretch: 1;
+                        preferred-width: 0px;
+                        min-width: 0px;
+                        Card {
+                            width: parent.width;
+                            connection: connection;
+                        }
+                        if i > 0: Rectangle {
+                            x: 0px;
+                            width: 1px;
+                            background: Theme.line;
+                        }
+                    }
+                }
+                if root.connections.length > 0: Divider { }
+                if root.notice != "": VerticalLayout {
+                    Text {
+                        text: root.notice;
+                        color: root.notice-is-error ? Theme.warning : Theme.soft;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                    padding: 10px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                }
+                if root.notice != "": Divider { }
+
+                ListView {
+                    vertical-stretch: 1;
+                    for app in root.apps: Rectangle {
+                        property <length> segment: min(54px, 250px / (root.connections.length + 2));
+                        height: 50px;
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 10px;
+                            VerticalLayout {
+                                alignment: center;
+                                Image {
+                                    source: app.icon;
+                                    width: 24px;
+                                    height: 24px;
+                                    opacity: app.running ? 1 : 0.45;
+                                }
+                            }
+                            Text {
+                                text: app.name;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                                overflow: elide;
+                                color: app.running ? Theme.text : Theme.off;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    background: Theme.well;
+                                    border-radius: 5px;
+                                    opacity: root.routing ? 1 : 0.5;
+                                    HorizontalLayout {
+                                        padding: 2px;
+                                        Segment {
+                                            width: segment;
+                                            label: "Auto";
+                                            tint: Theme.text;
+                                            checked: app.choice == 0;
+                                            clicked => { root.assign(app.exe, 0); }
+                                        }
+                                        for connection[i] in root.connections: Segment {
+                                            width: segment;
+                                            label: connection.label;
+                                            tint: connection.available ? connection.tint : Theme.off;
+                                            checked: app.choice == i + 1;
+                                            clicked => { root.assign(app.exe, i + 1); }
+                                        }
+                                        Segment {
+                                            width: segment;
+                                            label: "Off";
+                                            tint: Theme.off;
+                                            checked: app.choice == root.connections.length + 1;
+                                            clicked => { root.assign(app.exe, root.connections.length + 1); }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if root.screen == Screen.main && root.settings-open: VerticalLayout {
+                vertical-stretch: 1;
+                alignment: start;
+                SettingsRow {
+                    title: "Start with Windows";
+                    note: "Opens in the tray when you sign in.";
+                    Switch {
+                        label: "Start with Windows";
+                        checked: root.start-with-windows;
+                        clicked => { root.toggle-start-with-windows(!root.start-with-windows); }
+                    }
+                }
+                Divider { }
+                SettingsRow {
+                    title: "Quit";
+                    note: root.routing ? "Closes the panel and the tray icon. Routing stays on in the background." : "Closes the panel and the tray icon.";
+                    Link {
+                        label: "Quit";
+                        clicked => { root.quit(); }
+                    }
+                }
+                Divider { }
+                SettingsRow {
+                    title: "Version " + root.version;
+                }
+            }
+
+            if root.screen == Screen.main: Divider { }
+            if root.screen == Screen.main: HorizontalLayout {
+                height: 46px;
+                padding-left: 16px;
+                padding-right: 16px;
+                VerticalLayout {
+                    alignment: center;
+                    Link {
+                        label: root.settings-open ? "Back" : root.all-apps ? "Fewer apps" : "All apps";
+                        clicked => {
+                            if (root.settings-open) {
+                                root.settings-open = false;
+                            } else {
+                                root.all-apps = !root.all-apps;
+                                root.view-changed();
+                            }
+                        }
+                    }
+                }
+                Rectangle { horizontal-stretch: 1; }
+                if !root.settings-open: VerticalLayout {
+                    alignment: center;
+                    Link {
+                        label: "Settings";
+                        clicked => { root.settings-open = true; }
+                    }
                 }
             }
         }
+    }
+}
 
-        Text {
-            text: "Changes apply to new connections the app opens from now on.";
-            font-size: 12px;
-            opacity: 0.7;
+export component Tray inherits SystemTrayIcon {
+    in property <bool> routing;
+    in property <bool> ready;
+    icon: root.routing ? @image-url("tray-on.png") : @image-url("tray-off.png");
+    tooltip: !root.ready ? "App-Router" : root.routing ? "App-Router: routing on" : "App-Router: routing off";
+
+    clicked => { root.icon-clicked(); }
+
+    callback icon-clicked;
+    callback open;
+    callback toggle-routing;
+    callback quit;
+
+    Menu {
+        MenuItem {
+            title: "Open App-Router";
+            activated => { root.open(); }
+        }
+        MenuItem {
+            title: root.routing ? "Turn routing off" : "Turn routing on";
+            enabled: root.ready;
+            activated => { root.toggle-routing(); }
+        }
+        MenuSeparator { }
+        MenuItem {
+            title: "Quit";
+            activated => { root.quit(); }
         }
     }
 }

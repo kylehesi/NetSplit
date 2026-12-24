@@ -1,7 +1,7 @@
 //! Registry of active relays (TCP connections and UDP sessions) by outbound
-//! interface, so that every flow on an adapter can be torn down the moment the
-//! adapter becomes unavailable. Apps then reconnect and get a fresh routing
-//! decision instead of hanging on a dead link.
+//! interface and app, so that flows can be torn down the moment their adapter
+//! becomes unavailable or their app's rule changes. Apps then reconnect and get a
+//! fresh routing decision instead of hanging on a dead link or keeping the old one.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -9,10 +9,12 @@ use std::sync::{Arc, Mutex};
 
 use tokio::sync::oneshot;
 
-use crate::policy::Proto;
+use crate::policy::{Decision, Proto, Route};
 
 struct Entry {
-    if_index: u32,
+    /// `None`: a blocked session that only swallows packets.
+    if_index: Option<u32>,
+    app: Option<String>,
     proto: Proto,
     kill: oneshot::Sender<()>,
 }
@@ -36,11 +38,11 @@ impl Drop for FlowGuard {
 }
 
 impl FlowTable {
-    /// Registers a flow leaving through `if_index`. The receiver fires when the
+    /// Registers a flow with the decision it was given. The receiver fires when the
     /// flow must be torn down; keep the guard alive for as long as the relay runs.
     pub fn register(
         self: &Arc<Self>,
-        if_index: u32,
+        decision: &Decision,
         proto: Proto,
     ) -> (FlowGuard, oneshot::Receiver<()>) {
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
@@ -48,7 +50,11 @@ impl FlowTable {
         self.entries.lock().unwrap().insert(
             id,
             Entry {
-                if_index,
+                if_index: match decision.route {
+                    Route::Interface(if_index) => Some(if_index),
+                    Route::Block => None,
+                },
+                app: decision.app.clone(),
                 proto,
                 kill,
             },
@@ -64,10 +70,19 @@ impl FlowTable {
 
     /// Tears down every flow on `if_index`; returns how many were signalled.
     pub fn reset_interface(&self, if_index: u32) -> usize {
+        self.reset(|e| e.if_index == Some(if_index))
+    }
+
+    /// Tears down every flow of `app` (lowercase exe name), blocked ones included.
+    pub fn reset_app(&self, app: &str) -> usize {
+        self.reset(|e| e.app.as_deref() == Some(app))
+    }
+
+    fn reset(&self, matches: impl Fn(&Entry) -> bool) -> usize {
         let mut entries = self.entries.lock().unwrap();
         let ids: Vec<u64> = entries
             .iter()
-            .filter(|(_, e)| e.if_index == if_index)
+            .filter(|(_, e)| matches(e))
             .map(|(&id, _)| id)
             .collect();
         for id in &ids {
@@ -78,13 +93,13 @@ impl FlowTable {
         ids.len()
     }
 
-    /// `(if_index, proto)` of every active flow.
+    /// `(if_index, proto)` of every flow that carries traffic.
     pub fn active(&self) -> Vec<(u32, Proto)> {
         self.entries
             .lock()
             .unwrap()
             .values()
-            .map(|e| (e.if_index, e.proto))
+            .filter_map(|e| Some((e.if_index?, e.proto)))
             .collect()
     }
 }
@@ -93,12 +108,19 @@ impl FlowTable {
 mod tests {
     use super::*;
 
+    fn via(if_index: u32, app: &str) -> Decision {
+        Decision {
+            route: Route::Interface(if_index),
+            app: Some(app.into()),
+        }
+    }
+
     #[test]
     fn reset_only_hits_the_given_interface() {
         let table = Arc::new(FlowTable::default());
-        let (_a, mut kill_a) = table.register(7, Proto::Tcp);
-        let (_b, mut kill_b) = table.register(7, Proto::Udp);
-        let (_c, mut kill_c) = table.register(9, Proto::Tcp);
+        let (_a, mut kill_a) = table.register(&via(7, "a.exe"), Proto::Tcp);
+        let (_b, mut kill_b) = table.register(&via(7, "b.exe"), Proto::Udp);
+        let (_c, mut kill_c) = table.register(&via(9, "a.exe"), Proto::Tcp);
 
         assert_eq!(table.reset_interface(7), 2);
         assert!(kill_a.try_recv().is_ok());
@@ -112,9 +134,27 @@ mod tests {
     }
 
     #[test]
+    fn reset_app_includes_blocked_sessions() {
+        let table = Arc::new(FlowTable::default());
+        let (_a, mut kill_a) = table.register(&via(7, "a.exe"), Proto::Tcp);
+        let (_b, mut kill_b) = table.register(&via(7, "b.exe"), Proto::Tcp);
+        let blocked = Decision {
+            route: Route::Block,
+            app: Some("a.exe".into()),
+        };
+        let (_c, mut kill_c) = table.register(&blocked, Proto::Udp);
+        assert_eq!(table.active().len(), 2, "blocked sessions carry no traffic");
+
+        assert_eq!(table.reset_app("a.exe"), 2);
+        assert!(kill_a.try_recv().is_ok());
+        assert!(kill_c.try_recv().is_ok());
+        assert!(kill_b.try_recv().is_err(), "other apps must survive");
+    }
+
+    #[test]
     fn guard_removes_finished_flows() {
         let table = Arc::new(FlowTable::default());
-        let (guard, _kill) = table.register(3, Proto::Tcp);
+        let (guard, _kill) = table.register(&via(3, "a.exe"), Proto::Tcp);
         assert_eq!(table.active().len(), 1);
         drop(guard);
         assert!(table.active().is_empty());

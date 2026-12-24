@@ -11,6 +11,9 @@ pub const PIPE_NAME: &str = r"\\.\pipe\router-service";
 /// Windows service name (the short name shown in sc.exe / services.msc).
 pub const SERVICE_NAME: &str = "RouterService";
 
+/// Written to %ProgramData%\\Router when `router-service install` fails, for the UI to show.
+pub const SETUP_ERROR_FILE: &str = "setup-error.txt";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum AdapterKind {
     Wifi,
@@ -83,6 +86,9 @@ pub struct AppInfo {
     pub udp_endpoints: u32,
 }
 
+/// [`Rule::adapter_guid`] value for "this app gets no internet at all".
+pub const BLOCK_TARGET: &str = "block";
+
 /// What to do when the chosen adapter is unplugged or disconnected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum Fallback {
@@ -97,6 +103,7 @@ pub enum Fallback {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Rule {
     pub exe: String,
+    /// GUID of the adapter, or [`BLOCK_TARGET`].
     pub adapter_guid: String,
     #[serde(default)]
     pub on_unavailable: Fallback,
@@ -114,6 +121,20 @@ pub enum Request {
         exe: String,
         adapter_guid: Option<String>,
     },
+    GetStatus,
+    /// Turns routing on or off; remembered across restarts. Answered with [`Response::Status`].
+    SetRouting {
+        enabled: bool,
+    },
+}
+
+/// What the service is doing right now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Status {
+    pub version: String,
+    pub routing: bool,
+    /// Why routing could not be started, if the last attempt failed.
+    pub error: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -123,6 +144,7 @@ pub enum Response {
     Adapters(Vec<AdapterInfo>),
     Apps(Vec<AppInfo>),
     Rules(Vec<Rule>),
+    Status(Status),
     Ok,
     Error(String),
 }

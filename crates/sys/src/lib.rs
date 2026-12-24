@@ -10,6 +10,7 @@ pub mod owner;
 pub mod policy;
 pub mod processes;
 pub mod security;
+pub mod shell;
 mod util;
 pub mod wlan;
 

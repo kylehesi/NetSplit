@@ -12,10 +12,10 @@ Effort: **S** about a day, **M** a few days, **L** a week or more.
 4. A3 — "Connected but no internet" detection
 5. A1 — Ping/tracert support
 6. C6 — Priority list
-7. A10 — Kill switch
-8. C2 — Start/stop routing from the UI
+7. A10 — Kill switch *(partly: "Off" cuts an app off; block-if-unavailable still missing)*
+8. C2 — Start/stop routing from the UI *(done)*
 9. E6 — Logging and diagnostics
-10. D1 — Cleaner app list
+10. D1 — Cleaner app list *(done, except search)*
 11. A5 — Child/helper processes inherit rules
 12. E1 — Installer (MSI)
 13. E5 — Choose a license
@@ -40,7 +40,7 @@ Effort: **S** about a day, **M** a few days, **L** a week or more.
 - [ ] **A5 — Child/helper processes inherit rules** (M)
   Apps such as Chrome, Discord and Steam do their networking in helper exes
   (e.g. `steamwebhelper.exe`). Inherit the parent's rule or support app groups.
-- [ ] **A6 — Apply rule now** (S)
+- [x] **A6 — Apply rule now** (S)
   Option to close an app's open connections so a rule change takes effect immediately.
 - [ ] **A7 — Per-app DNS** (L)
   DNS is always resolved through Windows' default connection, so an app pinned to another
@@ -68,9 +68,9 @@ Effort: **S** about a day, **M** a few days, **L** a week or more.
 
 ## C. New features
 
-- [ ] **C1 — System tray icon** (M)
+- [x] **C1 — System tray icon** (M)
   Run in the background, start with Windows, notify when a connection drops or comes back.
-- [ ] **C2 — Start/stop routing from the UI** (M)
+- [x] **C2 — Start/stop routing from the UI** (M)
   One toggle and a visible engine status instead of an administrator terminal.
 - [ ] **C3 — Mobile data quota** (M)
   Daily/monthly limit for the phone connection; warn or disable the adapter when reached.
@@ -87,11 +87,11 @@ Effort: **S** about a day, **M** a few days, **L** a week or more.
   Rules by site, IP or port regardless of the app (e.g. all game servers through the phone).
 - [ ] **C9 — Default for new apps** (S)
   Choose which connection apps without a rule use.
-- [ ] **C10 — Wi-Fi management in the app** (M)
+- [x] **C10 — Wi-Fi management in the app** (M)
   Scan for and join networks with a second (USB) Wi-Fi adapter from the UI.
-- [ ] **C11 — Rule import/export** (S)
+- [x] **C11 — Rule import/export** (S)
   Back up rules or move them to another PC.
-- [ ] **C12 — Localization infrastructure** (S)
+- [x] **C12 — Localization infrastructure** (S)
   English base strings with translations (Slint `@tr()`), so a Turkish translation can be added.
 
 ## D. Design and usability
@@ -99,7 +99,7 @@ Effort: **S** about a day, **M** a few days, **L** a week or more.
 - [ ] **D1 — Cleaner app list** (S)
   Move system processes (`lsass`, `services.exe`, ...) to a separate section; add search and
   sorting by name or traffic.
-- [ ] **D2 — Icons and real names** (S-M)
+- [x] **D2 — Icons and real names** (S-M)
   Show the app icon and "Google Chrome" instead of `chrome.exe`.
 - [ ] **D3 — Rules for apps that aren't running** (S)
   Pick an exe with a file dialog and create the rule in advance.

@@ -6,7 +6,7 @@ use std::ptr;
 use std::sync::Arc;
 
 use anyhow::Result;
-use router_common::{Request, Response, PIPE_NAME};
+use router_common::{normalize_exe, Request, Response, PIPE_NAME};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
 use tokio::sync::watch;
@@ -17,6 +17,7 @@ use windows_sys::Win32::Security::Authorization::{
 };
 use windows_sys::Win32::Security::{PSECURITY_DESCRIPTOR, SECURITY_ATTRIBUTES};
 
+use crate::control::EngineControl;
 use crate::rules::RuleStore;
 
 /// SYSTEM and Administrators: full access. Signed-in (interactive) users: read/write.
@@ -28,6 +29,7 @@ const MAX_LINE: usize = 64 * 1024;
 
 pub struct State {
     pub rules: Arc<RuleStore>,
+    pub engine: Arc<EngineControl>,
 }
 
 pub async fn serve(state: Arc<State>, mut shutdown: watch::Receiver<bool>) -> Result<()> {
@@ -94,9 +96,18 @@ async fn dispatch(req: Request, state: &State) -> Response {
         Request::SetRule { exe, adapter_guid } => {
             info!(%exe, ?adapter_guid, "updating rule");
             match state.rules.set(&exe, adapter_guid) {
-                Ok(()) => Response::Ok,
+                Ok(()) => {
+                    // Without this the app would keep its open connections on the old adapter.
+                    state.engine.reset_app(&normalize_exe(&exe)).await;
+                    Response::Ok
+                }
                 Err(e) => Response::Error(format!("{e:#}")),
             }
+        }
+        Request::GetStatus => Response::Status(state.engine.status().await),
+        Request::SetRouting { enabled } => {
+            state.engine.set_routing(enabled).await;
+            Response::Status(state.engine.status().await)
         }
     }
 }

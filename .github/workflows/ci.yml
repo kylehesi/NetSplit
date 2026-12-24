@@ -44,7 +44,7 @@ jobs:
         run: |
           $dir = "router-windows-x64"
           New-Item -ItemType Directory $dir | Out-Null
-          Copy-Item target/release/router-service.exe, target/release/router-ui.exe, target/release/wintun.dll, Router.bat, README.md $dir
+          Copy-Item target/release/router-service.exe, target/release/app-router.exe, target/release/wintun.dll, Router.bat, README.md $dir
           Copy-Item third_party/wintun-*/wintun/LICENSE.txt "$dir/wintun-LICENSE.txt"
           Compress-Archive -Path "$dir/*" -DestinationPath "$dir.zip"
 

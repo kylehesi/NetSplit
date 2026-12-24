@@ -13,7 +13,7 @@ application uses.
 
 ```
 +----------------+  named pipe (JSON)  +----------------------------------------------+
-| router-ui      | <-----------------> | router-service  (Windows service, SYSTEM)    |
+| app-router     | <-----------------> | router-service  (Windows service, SYSTEM)    |
 | Slint, Rust    |                     |  - ipc    : talks to the UI                  |
 | normal user    |                     |  - rules  : exe -> adapter GUID rules        |
 +----------------+                     |  - engine : TUN + routing                    |
@@ -66,8 +66,8 @@ application uses.
 
 Tagged versions are built by CI and published on the
 [Releases](https://github.com/kylehesi/app-router/releases) page as
-`router-windows-x64.zip` (`router-service.exe`, `router-ui.exe`, `wintun.dll`, `Router.bat`).
-Extract it anywhere and double-click `Router.bat`.
+`router-windows-x64.zip` (`router-service.exe`, `app-router.exe`, `wintun.dll`, `Router.bat`).
+Extract it anywhere and double-click `app-router.exe`.
 
 ## Continuous integration
 
@@ -95,36 +95,20 @@ Authenticode signature and copies `wintun.dll` into `target\debug` and `target\r
 
 ## Running
 
-The easiest way is to double-click `Router.bat`. It asks for administrator rights and shows a
-menu to:
+Double-click `app-router.exe`. The first time, press **Set up** and accept the administrator
+prompt: this copies the app to `C:\Program Files\App-Router`, installs the background service,
+adds the firewall rule and creates a Start menu shortcut. After that no administrator rights
+are needed.
 
-- start routing + the UI
-- run the engine test (optionally with a specific adapter)
-- list adapters
-- show the public IP through a given adapter
-- list applications using the network
-- run the system check (doctor)
-- add the firewall rule
+- The panel opens in the corner next to the clock. Minimizing or closing it leaves it in the
+  notification area (behind the `^` arrow); click the icon to open it again.
+- The switch turns routing on and off. The choice is remembered across restarts.
+- Every app has one button per connection, plus **Auto** (Windows decides) and **Off** (no
+  internet). A change closes the app's open connections, so it takes effect right away.
+- **Settings** has "Start with Windows".
 
-Or manually, from an administrator terminal (in `target\release`):
-
-```powershell
-router-service firewall        # once
-router-service run --engine
-router-ui
-```
-
-Press Ctrl+C in the service window to stop routing; normal networking is restored right away.
-
-Permanent install:
-
-```powershell
-router-service install         # auto-start, restart on crash, policy + firewall rule
-router-service uninstall
-```
-
-`install` also sets the policy that allows simultaneous connections
-(`fMinimizeConnections=0`) and adds the firewall rule.
+To remove the service, run `router-service uninstall` from an administrator terminal and delete
+the folder. `Router.bat` opens a menu with the diagnostic commands below.
 
 ## Diagnostic commands
 
@@ -144,7 +128,7 @@ end to end; all other traffic is left untouched.
 
 ## Files
 
-- Rules: `%ProgramData%\Router\rules.json`
+- Rules: `%ProgramData%\Router\rules.json`, routing switch: `settings.json` next to it
 - Service log: `%ProgramData%\Router\service.log`
 
 ## Firewall rule
@@ -158,7 +142,6 @@ because TCP is relayed through a local listener.
   about 2 s because Windows retries the SYN, but address ordering makes applications prefer
   IPv4 anyway.
 - Fragmented IPv4 packets are dropped.
-- Rule changes apply to new connections only.
 - Unsigned exes may be blocked by Smart App Control on end-user machines (Authenticode signing
   is planned).
 

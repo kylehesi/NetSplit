@@ -5,8 +5,8 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use router_common::{AdapterInfo, Fallback};
-use router_engine::{Flow, Policy, Proto, Route};
+use router_common::{AdapterInfo, Fallback, BLOCK_TARGET};
+use router_engine::{Decision, Flow, Policy, Proto, Route};
 use router_sys::owner::OwnerResolver;
 use tracing::{debug, warn};
 
@@ -96,9 +96,12 @@ impl RulePolicy {
 }
 
 impl Policy for RulePolicy {
-    fn route(&self, flow: &Flow) -> Route {
+    fn route(&self, flow: &Flow) -> Decision {
         if let Some(if_index) = self.force {
-            return Route::Interface(if_index);
+            return Decision {
+                route: Route::Interface(if_index),
+                app: None,
+            };
         }
         let pid = match flow.proto {
             Proto::Tcp => self.owners.tcp4(flow.app, flow.dst),
@@ -108,6 +111,7 @@ impl Policy for RulePolicy {
         let adapters = self.adapters();
 
         let route = match exe.as_deref().and_then(|e| self.rules.get(e)) {
+            Some(rule) if rule.adapter_guid == BLOCK_TARGET => Route::Block,
             Some(rule) => match adapters
                 .iter()
                 .find(|a| a.guid.eq_ignore_ascii_case(&rule.adapter_guid) && self.usable(a))
@@ -121,6 +125,6 @@ impl Policy for RulePolicy {
             None => self.default_route(&adapters),
         };
         debug!(proto = ?flow.proto, dst = %flow.dst, ?pid, ?exe, ?route, "routing decision");
-        route
+        Decision { route, app: exe }
     }
 }

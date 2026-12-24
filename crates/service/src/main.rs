@@ -1,5 +1,6 @@
 //! Router background service and diagnostic commands.
 
+mod control;
 mod diag;
 mod ipc;
 mod monitor;
@@ -12,9 +13,8 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
-use router_engine::{Engine, EngineConfig, FULL_TUNNEL};
 use tokio::sync::watch;
-use tracing::{error, info};
+use tracing::info;
 
 const HELP: &str = "Router service
 
@@ -22,7 +22,7 @@ Usage: router-service <command>
 
   run [--engine]  Run in the console (development; stop with Ctrl+C).
                   --engine: also start routing (all traffic; administrator)
-  install         Install and start as a Windows service (administrator)
+  install         Copy to Program Files, install and start the service (administrator)
   uninstall       Stop and remove the service (administrator)
   firewall        Add the firewall rule for the TUN adapter (administrator)
 
@@ -43,7 +43,17 @@ fn main() -> ExitCode {
     let result = match args.first().map(String::as_str) {
         Some("run") => run_console(args.iter().any(|a| a == "--engine")),
         Some("service") => winsvc::run_dispatcher(),
-        Some("install") => winsvc::install(),
+        Some("install") => {
+            let result = winsvc::install();
+            // The UI runs this without a console window; leave the reason where it can find it.
+            let log = rules::data_dir().join(router_common::SETUP_ERROR_FILE);
+            let _ = match &result {
+                Ok(()) => std::fs::remove_file(log),
+                Err(e) => std::fs::create_dir_all(rules::data_dir())
+                    .and_then(|()| std::fs::write(log, format!("{e:#}"))),
+            };
+            result
+        }
         Some("uninstall") => winsvc::uninstall(),
         Some("firewall") => diag::firewall(),
         Some("adapters") => diag::adapters(),
@@ -68,43 +78,31 @@ fn main() -> ExitCode {
 }
 
 /// The service's actual work; both console mode and the Windows service run this.
-pub async fn run_core(shutdown: watch::Receiver<bool>, with_engine: bool) -> Result<()> {
+/// `force_routing` turns routing on regardless of the remembered setting.
+pub async fn run_core(shutdown: watch::Receiver<bool>, force_routing: bool) -> Result<()> {
     let rules = Arc::new(rules::RuleStore::load(
         rules::data_dir().join("rules.json"),
     )?);
     info!(count = rules.list().len(), "rules loaded");
 
-    // If the engine fails to start, the service stays up anyway: the UI can still
-    // see the status and rules can still be edited.
-    let _engine = if with_engine {
-        match start_engine(rules.clone()).await {
-            Ok((engine, policy)) => {
-                tokio::spawn(monitor::run(policy, engine.flows(), shutdown.clone()));
-                Some(engine)
-            }
-            Err(e) => {
-                error!("failed to start engine: {e:#}");
-                None
-            }
-        }
+    let engine = Arc::new(control::EngineControl::load(
+        rules.clone(),
+        rules::data_dir().join("settings.json"),
+    ));
+    if force_routing {
+        engine.set_routing(true).await;
     } else {
-        None
-    };
+        engine.restore().await;
+    }
 
-    let state = Arc::new(ipc::State { rules });
-    ipc::serve(state, shutdown).await
-    // `_engine` is dropped here: routes are removed and traffic goes back to normal.
-}
-
-async fn start_engine(rules: Arc<rules::RuleStore>) -> Result<(Engine, Arc<policy::RulePolicy>)> {
-    let policy = Arc::new(policy::RulePolicy::new(rules, None));
-    let config = EngineConfig {
-        wintun_dll: wintun_path()?,
-        routes: FULL_TUNNEL.to_vec(),
-    };
-    let engine = Engine::start(config, policy.clone()).await?;
-    policy.set_tun_if_index(engine.if_index());
-    Ok((engine, policy))
+    let state = Arc::new(ipc::State {
+        rules,
+        engine: engine.clone(),
+    });
+    let result = ipc::serve(state, shutdown).await;
+    // Routes are removed and traffic goes back to normal; the setting is kept.
+    engine.stop().await;
+    result
 }
 
 /// wintun.dll ships next to the exe.

@@ -25,8 +25,17 @@ pub enum Route {
     Block,
 }
 
+/// The answer for one connection, with the app it was decided for (if known) so
+/// its flows can be found again when the rule changes.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Decision {
+    pub route: Route,
+    /// Lowercase exe name.
+    pub app: Option<String>,
+}
+
 pub trait Policy: Send + Sync + 'static {
     /// May make blocking calls (process table etc.); the engine calls it on a
     /// separate thread.
-    fn route(&self, flow: &Flow) -> Route;
+    fn route(&self, flow: &Flow) -> Decision;
 }

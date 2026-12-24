@@ -242,7 +242,10 @@ pub fn network_apps() -> io::Result<Vec<AppInfo>> {
             app.pids.push(s.pid);
         }
         match s.proto {
-            Proto::Tcp if s.remote.is_some() => app.tcp_connections += 1,
+            // Loopback traffic never reaches an adapter, so it doesn't count.
+            Proto::Tcp if s.remote.is_some_and(|r| !r.ip().is_loopback()) => {
+                app.tcp_connections += 1
+            }
             Proto::Tcp => {}
             Proto::Udp => app.udp_endpoints += 1,
         }
