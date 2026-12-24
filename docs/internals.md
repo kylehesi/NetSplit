@@ -1,0 +1,89 @@
+# How NetSplit works inside
+
+For the short version and the install steps, see the [README](../README.md).
+
+## Parts
+
+```
++----------------+  named pipe (JSON)  +----------------------------------------------+
+| netsplit       | <-----------------> | netsplit-service  (Windows service, SYSTEM)  |
+| Slint, Rust    |                     |  - ipc    : talks to the UI                  |
+| normal user    |                     |  - rules  : exe -> adapter GUID rules        |
++----------------+                     |  - engine : TUN + routing                    |
+                                       +----------------------------------------------+
+```
+
+| Crate | Purpose |
+|---|---|
+| `crates/common` | Shared types and the IPC protocol |
+| `crates/sys` | Windows APIs: adapters + SSID, processes, socket->PID tables, interface address/MTU/routes, firewall rule, privileges, policy |
+| `crates/engine` | Wintun TUN, packet parsing and rewriting, TCP NAT, UDP sessions, interface-bound sockets (`IP_UNICAST_IF`) |
+| `crates/service` | Background service + diagnostic commands |
+| `crates/ui` | Desktop UI |
+
+## How routing works
+
+- A Wintun TUN adapter is created at `198.18.0.1/30`. This is the RFC 2544 benchmarking range,
+  so it does not clash with home or office networks.
+- Routes `0.0.0.0/1` and `128.0.0.0/1` send IPv4 traffic into the TUN. They are more specific
+  than the default route, so the real default routes stay untouched. `2000::/3` covers IPv6.
+- **TCP** uses "system stack" NAT: packets are rewritten in place (with incremental checksum
+  updates) and handed to a local listener in Windows' own TCP stack. Windows keeps handling
+  windowing and congestion control; the service only relays bytes to the chosen adapter.
+- **UDP** gets one interface-bound socket per application port (full cone), so games, QUIC and
+  STUN work.
+- For every new connection: socket -> PID -> exe -> rule -> adapter. Socket table scans are
+  shared between concurrent lookups (a scan that started after a lookup began always contains
+  its socket), so a burst of 50 new connections costs a couple of scans instead of 50. Exe
+  names are cached per process instance (PID + start time, since Windows reuses PIDs).
+- Outbound sockets are pinned to their adapter with `IP_UNICAST_IF`, so they never loop back
+  into the TUN.
+- The TUN MTU is 9000.
+- **Failover:** the service listens for Windows network change notifications. When an adapter
+  stops being usable (unplugged, disconnected, lost its IPv4 gateway), every TCP connection on
+  it is reset with RST and every UDP session on it is closed. Apps reconnect right away and the
+  new connections follow the rule's fallback instead of hanging on a dead link. A UDP session
+  also ends as soon as sending through its adapter fails.
+- **IPv6 is not carried yet.** Internet IPv6 is still routed into the TUN and TCP attempts are
+  rejected with RST, so applications fall back to IPv4 and rules cannot be bypassed over IPv6.
+- If the service stops or crashes, the routes and the TUN disappear and networking returns to
+  normal.
+
+## Why this design
+
+- **No driver signing needed:** Wintun is signed by WireGuard and shipped next to the exe.
+- **Rust:** C/C++ speed without garbage collector pauses, plus memory safety.
+- **Statically linked CRT** (`crt-static`): no VC++ Redistributable to install.
+
+## Files
+
+- Rules: `%ProgramData%\NetSplit\rules.json`, routing switch: `settings.json` next to it
+- Service log: `%ProgramData%\NetSplit\service.log`
+
+## Firewall rule
+
+The `NetSplit TUN` rule allows inbound TCP only from `198.18.0.2` to `198.18.0.1`. It is needed
+because TCP is relayed through a local listener.
+
+## Diagnostic commands
+
+```powershell
+netsplit-service adapters                  # adapters, SSIDs, IPs, gateways
+netsplit-service apps                      # applications using the network
+netsplit-service probe "<adapter>"         # public IP through this adapter
+netsplit-service doctor                    # is the system ready?
+netsplit-service tun-test                  # does Wintun work? (administrator)
+netsplit-service engine-test ["<adapter>"] # end-to-end engine test (administrator)
+netsplit-service watch                     # show adapters becoming available/unavailable live
+```
+
+`engine-test` routes only a few test addresses into the TUN and checks TCP, UDP/DNS, IPv6
+rejection and failover (an open connection is reset when its adapter is marked unavailable)
+end to end; all other traffic is left untouched.
+
+`NetSplit.bat` in the repository root opens a menu with these commands.
+
+## Continuous integration
+
+Every push and pull request runs `cargo fmt --check`, `cargo clippy -D warnings`, the tests
+and a release build on Windows. Pushing a tag such as `v0.2.0` also publishes a release.
