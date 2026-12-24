@@ -6,7 +6,7 @@ use std::ptr;
 use std::sync::Arc;
 
 use anyhow::Result;
-use router_common::{normalize_exe, Request, Response, PIPE_NAME};
+use netsplit_common::{normalize_exe, Request, Response, PIPE_NAME};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
 use tokio::sync::watch;
@@ -89,9 +89,9 @@ async fn dispatch(req: Request, state: &State) -> Response {
             version: env!("CARGO_PKG_VERSION").into(),
         },
         Request::ListAdapters => {
-            blocking(router_sys::adapters::list_adapters, Response::Adapters).await
+            blocking(netsplit_sys::adapters::list_adapters, Response::Adapters).await
         }
-        Request::ListApps => blocking(router_sys::processes::network_apps, Response::Apps).await,
+        Request::ListApps => blocking(netsplit_sys::processes::network_apps, Response::Apps).await,
         Request::GetRules => Response::Rules(state.rules.list()),
         Request::SetRule { exe, adapter_guid } => {
             info!(%exe, ?adapter_guid, "updating rule");
@@ -125,7 +125,7 @@ async fn blocking<T: Send + 'static>(
 }
 
 fn create_pipe(first: bool) -> io::Result<NamedPipeServer> {
-    let sddl = router_sys::to_wide(PIPE_SDDL);
+    let sddl = netsplit_sys::to_wide(PIPE_SDDL);
     let mut sd: PSECURITY_DESCRIPTOR = ptr::null_mut();
     let ok = unsafe {
         ConvertStringSecurityDescriptorToSecurityDescriptorW(

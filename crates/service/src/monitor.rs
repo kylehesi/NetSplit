@@ -7,7 +7,7 @@ use std::collections::{BTreeSet, HashMap};
 use std::sync::Arc;
 use std::time::Duration;
 
-use router_engine::flows::FlowTable;
+use netsplit_engine::flows::FlowTable;
 use tokio::sync::{watch, Notify};
 use tracing::{info, warn};
 
@@ -24,7 +24,7 @@ pub async fn run(
     mut shutdown: watch::Receiver<bool>,
 ) {
     let changed = Arc::new(Notify::new());
-    let _watcher = match router_sys::notify::watch_changes({
+    let _watcher = match netsplit_sys::notify::watch_changes({
         let changed = changed.clone();
         move || changed.notify_one()
     }) {

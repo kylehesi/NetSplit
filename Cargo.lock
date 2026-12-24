@@ -2766,6 +2766,62 @@ dependencies = [
 ]
 
 [[package]]
+name = "netsplit-common"
+version = "0.3.0"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "netsplit-engine"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "netsplit-sys",
+ "tokio",
+ "tracing",
+ "windows-sys 0.59.0",
+ "wintun",
+]
+
+[[package]]
+name = "netsplit-service"
+version = "0.3.0"
+dependencies = [
+ "anyhow",
+ "netsplit-common",
+ "netsplit-engine",
+ "netsplit-sys",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "windows-service",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "netsplit-sys"
+version = "0.3.0"
+dependencies = [
+ "netsplit-common",
+ "windows-sys 0.59.0",
+]
+
+[[package]]
+name = "netsplit-ui"
+version = "0.3.0"
+dependencies = [
+ "netsplit-common",
+ "netsplit-sys",
+ "serde",
+ "serde_json",
+ "slint",
+ "slint-build",
+ "winresource",
+]
+
+[[package]]
 name = "nix"
 version = "0.31.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3714,62 +3770,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "47b34b781b31e5d73e9fbc8689c70551fd1ade9a19e3e28cfec8580a79290cc4"
 dependencies = [
  "bytemuck",
-]
-
-[[package]]
-name = "router-common"
-version = "0.2.0"
-dependencies = [
- "serde",
-]
-
-[[package]]
-name = "router-engine"
-version = "0.2.0"
-dependencies = [
- "anyhow",
- "router-sys",
- "tokio",
- "tracing",
- "windows-sys 0.59.0",
- "wintun",
-]
-
-[[package]]
-name = "router-service"
-version = "0.2.0"
-dependencies = [
- "anyhow",
- "router-common",
- "router-engine",
- "router-sys",
- "serde_json",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "windows-service",
- "windows-sys 0.59.0",
-]
-
-[[package]]
-name = "router-sys"
-version = "0.2.0"
-dependencies = [
- "router-common",
- "windows-sys 0.59.0",
-]
-
-[[package]]
-name = "router-ui"
-version = "0.2.0"
-dependencies = [
- "router-common",
- "router-sys",
- "serde",
- "serde_json",
- "slint",
- "slint-build",
- "winresource",
 ]
 
 [[package]]

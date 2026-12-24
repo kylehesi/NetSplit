@@ -12,9 +12,9 @@ if errorlevel 1 (
 cd /d "%~dp0"
 rem Release ZIP: the exes sit next to this file. Source checkout: target\release.
 set "BIN=%~dp0target\release"
-if exist "%~dp0router-service.exe" set "BIN=%~dp0."
-if not exist "%BIN%\router-service.exe" (
-    echo [ERROR] %BIN%\router-service.exe not found.
+if exist "%~dp0netsplit-service.exe" set "BIN=%~dp0."
+if not exist "%BIN%\netsplit-service.exe" (
+    echo [ERROR] %BIN%\netsplit-service.exe not found.
     echo         Build it first:  cargo build --release
     pause
     exit /b 1
@@ -23,13 +23,13 @@ if not exist "%BIN%\wintun.dll" (
     echo wintun.dll is missing, downloading...
     powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\fetch-wintun.ps1"
 )
-set "SVC=%BIN%\router-service.exe"
-title App-Router
+set "SVC=%BIN%\netsplit-service.exe"
+title NetSplit
 
 :menu
 cls
 echo ==================================================
-echo   App-Router tools
+echo   NetSplit tools
 echo ==================================================
 echo.
 echo   1. Start without installing (routing + panel)
@@ -63,7 +63,7 @@ echo.
 echo Opening the UI. Routing runs in this window.
 echo To stop, press Ctrl+C in this window; networking returns to normal right away.
 echo.
-start "" "%BIN%\app-router.exe"
+start "" "%BIN%\netsplit.exe"
 "%SVC%" run --engine
 echo.
 echo Routing stopped.

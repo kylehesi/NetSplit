@@ -1,8 +1,8 @@
-# Router: per-app internet selector for Windows
+# NetSplit: per-app internet selector for Windows
 
-[![CI](https://github.com/kylehesi/app-router/actions/workflows/ci.yml/badge.svg)](https://github.com/kylehesi/app-router/actions/workflows/ci.yml)
+[![CI](https://github.com/kylehesi/NetSplit/actions/workflows/ci.yml/badge.svg)](https://github.com/kylehesi/NetSplit/actions/workflows/ci.yml)
 
-Router keeps several internet connections up at the same time (built-in Wi-Fi, a USB Wi-Fi
+NetSplit keeps several internet connections up at the same time (built-in Wi-Fi, a USB Wi-Fi
 dongle, USB tethering from a phone, Ethernet...) and lets you choose which one each
 application uses.
 
@@ -13,7 +13,7 @@ application uses.
 
 ```
 +----------------+  named pipe (JSON)  +----------------------------------------------+
-| app-router     | <-----------------> | router-service  (Windows service, SYSTEM)    |
+| netsplit       | <-----------------> | netsplit-service  (Windows service, SYSTEM)  |
 | Slint, Rust    |                     |  - ipc    : talks to the UI                  |
 | normal user    |                     |  - rules  : exe -> adapter GUID rules        |
 +----------------+                     |  - engine : TUN + routing                    |
@@ -65,9 +65,9 @@ application uses.
 ## Download
 
 Tagged versions are built by CI and published on the
-[Releases](https://github.com/kylehesi/app-router/releases) page as
-`router-windows-x64.zip` (`router-service.exe`, `app-router.exe`, `wintun.dll`, `Router.bat`).
-Extract it anywhere and double-click `app-router.exe`.
+[Releases](https://github.com/kylehesi/NetSplit/releases) page as
+`netsplit-windows-x64.zip` (`netsplit-service.exe`, `netsplit.exe`, `wintun.dll`, `NetSplit.bat`).
+Extract it anywhere and double-click `netsplit.exe`.
 
 ## Continuous integration
 
@@ -95,8 +95,8 @@ Authenticode signature and copies `wintun.dll` into `target\debug` and `target\r
 
 ## Running
 
-Double-click `app-router.exe`. The first time, press **Set up** and accept the administrator
-prompt: this copies the app to `C:\Program Files\App-Router`, installs the background service,
+Double-click `netsplit.exe`. The first time, press **Set up** and accept the administrator
+prompt: this copies the app to `C:\Program Files\NetSplit`, installs the background service,
 adds the firewall rule and creates a Start menu shortcut. After that no administrator rights
 are needed.
 
@@ -107,19 +107,19 @@ are needed.
   internet). A change closes the app's open connections, so it takes effect right away.
 - **Settings** has "Start with Windows".
 
-To remove the service, run `router-service uninstall` from an administrator terminal and delete
-the folder. `Router.bat` opens a menu with the diagnostic commands below.
+To remove the service, run `netsplit-service uninstall` from an administrator terminal and delete
+the folder. `NetSplit.bat` opens a menu with the diagnostic commands below.
 
 ## Diagnostic commands
 
 ```powershell
-router-service adapters                  # adapters, SSIDs, IPs, gateways
-router-service apps                      # applications using the network
-router-service probe "<adapter>"         # public IP through this adapter
-router-service doctor                    # is the system ready?
-router-service tun-test                  # does Wintun work? (administrator)
-router-service engine-test ["<adapter>"] # end-to-end engine test (administrator)
-router-service watch                     # show adapters becoming available/unavailable live
+netsplit-service adapters                  # adapters, SSIDs, IPs, gateways
+netsplit-service apps                      # applications using the network
+netsplit-service probe "<adapter>"         # public IP through this adapter
+netsplit-service doctor                    # is the system ready?
+netsplit-service tun-test                  # does Wintun work? (administrator)
+netsplit-service engine-test ["<adapter>"] # end-to-end engine test (administrator)
+netsplit-service watch                     # show adapters becoming available/unavailable live
 ```
 
 `engine-test` routes only a few test addresses into the TUN and checks TCP, UDP/DNS, IPv6
@@ -128,12 +128,12 @@ end to end; all other traffic is left untouched.
 
 ## Files
 
-- Rules: `%ProgramData%\Router\rules.json`, routing switch: `settings.json` next to it
-- Service log: `%ProgramData%\Router\service.log`
+- Rules: `%ProgramData%\NetSplit\rules.json`, routing switch: `settings.json` next to it
+- Service log: `%ProgramData%\NetSplit\service.log`
 
 ## Firewall rule
 
-The `Router TUN` rule allows inbound TCP only from `198.18.0.2` to `198.18.0.1`. It is needed
+The `NetSplit TUN` rule allows inbound TCP only from `198.18.0.2` to `198.18.0.1`. It is needed
 because TCP is relayed through a local listener.
 
 ## Known limitations

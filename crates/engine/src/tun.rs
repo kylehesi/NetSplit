@@ -8,8 +8,8 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 
-pub const ADAPTER_NAME: &str = "Router TUN";
-const TUNNEL_TYPE: &str = "Router";
+pub const ADAPTER_NAME: &str = "NetSplit TUN";
+const TUNNEL_TYPE: &str = "NetSplit";
 
 pub struct Tun {
     adapter: Arc<wintun::Adapter>,

@@ -1,44 +1,53 @@
-# Draws the app and tray icons (one line in, two lines out) into crates\ui\ui.
-# Only needed when the icon design changes; the results are committed.
+# Draws the logo (assets\logo.svg: half an Ethernet plug, half a Wi-Fi symbol) into the
+# app and tray icons in crates\ui\ui. Only needed when the logo changes; the results are
+# committed.
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 $out = Join-Path (Split-Path -Parent $PSScriptRoot) 'crates\ui\ui'
 
-function New-Icon([int]$size, [string]$upper, [string]$lower, [bool]$tile) {
+function New-Icon([int]$size, [string]$plug, [string]$waves) {
     $bmp = New-Object Drawing.Bitmap $size, $size
     $g = [Drawing.Graphics]::FromImage($bmp)
     $g.SmoothingMode = 'AntiAlias'
     $g.PixelOffsetMode = 'HighQuality'
-    $g.ScaleTransform($size / 32, $size / 32)
-    if ($tile) {
-        $path = New-Object Drawing.Drawing2D.GraphicsPath
-        foreach ($c in (0, 0, 180), (20, 0, 270), (20, 20, 0), (0, 20, 90)) { $path.AddArc($c[0], $c[1], 12, 12, $c[2], 90) }
-        $path.CloseFigure()
-        $g.FillPath((New-Object Drawing.SolidBrush ([Drawing.ColorTranslator]::FromHtml('#262726'))), $path)
-        $g.TranslateTransform(16, 16); $g.ScaleTransform(0.74, 0.74); $g.TranslateTransform(-16, -16)
-    }
-    foreach ($line in @($lower, 26), @($upper, 6)) {
-        $pen = New-Object Drawing.Pen ([Drawing.ColorTranslator]::FromHtml($line[0])), 5
-        $pen.StartCap = 'Round'; $pen.EndCap = 'Round'
-        $p = New-Object Drawing.Drawing2D.GraphicsPath
-        $p.AddLine(3, 16, 9, 16)
-        $p.AddBezier(9, 16, 17, 16, 14, $line[1], 22, $line[1])
-        $p.AddLine(22, $line[1], 29, $line[1])
-        $g.DrawPath($pen, $p)
+    # The logo spans 24..254 x 50..216; fill the square with it, centered.
+    $scale = $size / 236
+    $g.ScaleTransform($scale, $scale)
+    $g.TranslateTransform(-21, -15)
+
+    $p = New-Object Drawing.Drawing2D.GraphicsPath
+    $p.AddArc(24, 50, 24, 24, 180, 90)
+    $p.AddLines([Drawing.PointF[]]@('120,50', '120,216', '92,216', '92,194', '64,194', '64,168' | ForEach-Object {
+        $x, $y = $_ -split ','; New-Object Drawing.PointF ([float]$x), ([float]$y) }))
+    $p.AddArc(24, 144, 24, 24, 90, 90)
+    $p.CloseFigure()
+    foreach ($x in 44, 72, 100) { $p.AddRectangle((New-Object Drawing.Rectangle $x, 70, 14, 40)) }
+    $g.FillPath((New-Object Drawing.SolidBrush ([Drawing.ColorTranslator]::FromHtml($plug))), $p)
+
+    $brush = New-Object Drawing.SolidBrush ([Drawing.ColorTranslator]::FromHtml($waves))
+    foreach ($ring in @(0, 42), @(64, 104), @(126, 166)) {
+        $inner, $outer = $ring
+        $w = New-Object Drawing.Drawing2D.GraphicsPath
+        $w.AddArc(136 - $outer, 216 - $outer, 2 * $outer, 2 * $outer, -90, 45)
+        if ($inner) { $w.AddArc(136 - $inner, 216 - $inner, 2 * $inner, 2 * $inner, -45, -45) }
+        else { $w.AddLine(136, 216, 136, 216) }
+        $w.CloseFigure()
+        $g.FillPath($brush, $w)
     }
     $g.Dispose()
     $bmp
 }
 
-(New-Icon 64 '#8fc1ff' '#ffb27a' $false).Save("$out\tray-on.png")
-(New-Icon 64 '#9a9d9a' '#9a9d9a' $false).Save("$out\tray-off.png")
-(New-Icon 64 '#8fc1ff' '#ffb27a' $true).Save("$out\app.png")
+$blue, $orange = '#2a7bf5', '#ff7a1a'
+(New-Icon 64 $blue $orange).Save("$out\tray-on.png")
+(New-Icon 64 '#8b8e8b' '#a9aca9').Save("$out\tray-off.png")
+(New-Icon 64 $blue $orange).Save("$out\app.png")
 
 # .ico container with PNG images, readable by Windows Vista and later.
-$images = foreach ($size in 16, 24, 32, 48, 64, 256) {
+$images = foreach ($size in 16, 20, 24, 32, 40, 48, 64, 256) {
     $ms = New-Object IO.MemoryStream
-    (New-Icon $size '#8fc1ff' '#ffb27a' $true).Save($ms, [Drawing.Imaging.ImageFormat]::Png)
+    (New-Icon $size $blue $orange).Save($ms, [Drawing.Imaging.ImageFormat]::Png)
     , @($size, $ms.ToArray())
 }
 $w = New-Object IO.BinaryWriter ([IO.File]::Create("$out\app.ico"))

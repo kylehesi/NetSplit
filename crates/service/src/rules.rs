@@ -1,17 +1,17 @@
-//! Storage for app -> adapter rules (%ProgramData%\Router\rules.json).
+//! Storage for app -> adapter rules (%ProgramData%\NetSplit\rules.json).
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::RwLock;
 
 use anyhow::{bail, Context, Result};
-use router_common::{normalize_exe, Fallback, Rule};
+use netsplit_common::{normalize_exe, Fallback, Rule};
 
 pub fn data_dir() -> PathBuf {
     std::env::var_os("PROGRAMDATA")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"))
-        .join("Router")
+        .join("NetSplit")
 }
 
 pub struct RuleStore {

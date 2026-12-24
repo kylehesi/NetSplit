@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="12 5 256 256">
+  <title>NetSplit</title>
+  <path fill="#2a7bf5" fill-rule="evenodd" d="M120 50V216H92V194H64V168H36a12 12 0 0 1 -12 -12V62a12 12 0 0 1 12 -12zM44 70h14v40h-14zM72 70h14v40h-14zM100 70h14v40h-14z"/>
+  <path fill="#ff7a1a" d="M136 174A42 42 0 0 1 165.70 186.30L136 216zM136 112A104 104 0 0 1 209.54 142.46L181.25 170.75A64 64 0 0 0 136 152zM136 50A166 166 0 0 1 253.38 98.62L225.10 126.90A126 126 0 0 0 136 90z"/>
+</svg>

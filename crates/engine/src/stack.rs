@@ -9,7 +9,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
-use router_sys::netcfg::{self, IpPrefix, RouteGuard};
+use netsplit_sys::netcfg::{self, IpPrefix, RouteGuard};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::sync::mpsc::{self, error::TrySendError};
 use tracing::{debug, info, warn};

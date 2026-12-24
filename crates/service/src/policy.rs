@@ -5,9 +5,9 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use router_common::{AdapterInfo, Fallback, BLOCK_TARGET};
-use router_engine::{Decision, Flow, Policy, Proto, Route};
-use router_sys::owner::OwnerResolver;
+use netsplit_common::{AdapterInfo, Fallback, BLOCK_TARGET};
+use netsplit_engine::{Decision, Flow, Policy, Proto, Route};
+use netsplit_sys::owner::OwnerResolver;
 use tracing::{debug, warn};
 
 use crate::rules::RuleStore;
@@ -66,7 +66,7 @@ impl RulePolicy {
                 return list.clone();
             }
         }
-        let list = match router_sys::adapters::list_adapters() {
+        let list = match netsplit_sys::adapters::list_adapters() {
             Ok(list) => Arc::new(list),
             Err(e) => {
                 warn!("failed to list adapters: {e}");

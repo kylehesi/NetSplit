@@ -6,12 +6,12 @@
 use serde::{Deserialize, Serialize};
 
 /// Named pipe the service listens on.
-pub const PIPE_NAME: &str = r"\\.\pipe\router-service";
+pub const PIPE_NAME: &str = r"\\.\pipe\netsplit-service";
 
 /// Windows service name (the short name shown in sc.exe / services.msc).
-pub const SERVICE_NAME: &str = "RouterService";
+pub const SERVICE_NAME: &str = "NetSplit";
 
-/// Written to %ProgramData%\\Router when `router-service install` fails, for the UI to show.
+/// Written to %ProgramData%\\NetSplit when `netsplit-service install` fails, for the UI to show.
 pub const SETUP_ERROR_FILE: &str = "setup-error.txt";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

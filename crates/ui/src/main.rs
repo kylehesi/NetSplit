@@ -1,4 +1,4 @@
-//! App-Router's tray panel. It lives in the notification area; minimizing or closing
+//! NetSplit's tray panel. It lives in the notification area; minimizing or closing
 //! the window only hides it.
 
 // Don't open a console window behind the app in release builds.
@@ -17,15 +17,15 @@ use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use router_common::{Request, Response, Status, SETUP_ERROR_FILE};
-use router_sys::shell::{self, SingleInstance};
+use netsplit_common::{Request, Response, Status, SETUP_ERROR_FILE};
+use netsplit_sys::shell::{self, SingleInstance};
 use slint::{CloseRequestResponse, Image, Model, ModelRc, PhysicalPosition, VecModel};
 
 use view::{Builder, Snapshot, View};
 
 slint::include_modules!();
 
-const APP_NAME: &str = "App-Router";
+const APP_NAME: &str = "NetSplit";
 /// Started this way at sign-in: only the tray icon, no window.
 const HIDDEN_ARG: &str = "--hidden";
 const POLL_VISIBLE: Duration = Duration::from_secs(2);
@@ -60,6 +60,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Ok(()); // the running instance was asked to show its window
     };
 
+    take_over_old_name();
     let ui = MainWindow::new()?;
     let tray = Tray::new()?;
     ui.set_connections(ModelRc::new(VecModel::<Connection>::default()));
@@ -100,6 +101,26 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     slint::run_event_loop()?;
     Ok(())
+}
+
+/// The app used to be called App-Router; keeps what this user had set up under that name.
+fn take_over_old_name() {
+    const OLD_NAME: &str = "App-Router";
+    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
+        if !local.join(APP_NAME).exists() {
+            let _ = std::fs::rename(local.join(OLD_NAME), local.join(APP_NAME));
+        }
+    }
+    if shell::starts_with_windows(OLD_NAME) {
+        let _ = start_with_windows(true);
+        let _ = shell::set_starts_with_windows(OLD_NAME, None);
+    }
+}
+
+fn start_with_windows(on: bool) -> io::Result<()> {
+    let exe = std::env::current_exe()?;
+    let command = format!("\"{}\" {HIDDEN_ARG}", exe.display());
+    shell::set_starts_with_windows(APP_NAME, on.then_some(&*command))
 }
 
 fn connect_panel(ui: &MainWindow, shared: &Arc<Shared>) {
@@ -170,10 +191,7 @@ fn connect_panel(ui: &MainWindow, shared: &Arc<Shared>) {
     let weak = ui.as_weak();
     ui.on_toggle_start_with_windows(move |on| {
         let Some(ui) = weak.upgrade() else { return };
-        let command = std::env::current_exe()
-            .map(|exe| format!("\"{}\" {HIDDEN_ARG}", exe.display()))
-            .and_then(|c| shell::set_starts_with_windows(APP_NAME, on.then_some(&*c)));
-        if command.is_ok() {
+        if start_with_windows(on).is_ok() {
             ui.set_start_with_windows(on);
         }
     });
@@ -270,7 +288,7 @@ fn send_change(ui: &MainWindow, shared: &Arc<Shared>, request: Request) {
 /// Installs (or updates) the service; Windows shows its administrator prompt.
 fn set_up() -> io::Result<()> {
     const ERROR_CANCELLED: i32 = 1223;
-    let installer = std::env::current_exe()?.with_file_name("router-service.exe");
+    let installer = std::env::current_exe()?.with_file_name("netsplit-service.exe");
     if !installer.exists() {
         return Err(io::Error::other(format!(
             "{} is missing. Extract the whole ZIP and try again.",
@@ -281,7 +299,7 @@ fn set_up() -> io::Result<()> {
         Ok(0) => Ok(()),
         Ok(_) => {
             let log = std::env::var_os("PROGRAMDATA")
-                .map(|dir| PathBuf::from(dir).join("Router").join(SETUP_ERROR_FILE))
+                .map(|dir| PathBuf::from(dir).join("NetSplit").join(SETUP_ERROR_FILE))
                 .and_then(|file| std::fs::read_to_string(file).ok());
             Err(io::Error::other(format!(
                 "Setup failed: {}",
@@ -350,7 +368,16 @@ fn fetch(visible: bool, builder: &mut Builder, all_apps: bool) -> Update {
     let own = env!("CARGO_PKG_VERSION");
     let status = match client::request(&Request::GetStatus) {
         Ok(Response::Status(status)) if status.version == own => status,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Update::NeedsSetup(String::new()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            let renamed = std::env::var_os("ProgramFiles")
+                .is_some_and(|dir| PathBuf::from(dir).join("App-Router").exists());
+            let note = if renamed {
+                "App-Router is now NetSplit. Setup moves your rules over and removes the old version."
+            } else {
+                ""
+            };
+            return Update::NeedsSetup(note.into());
+        }
         // An older service answers with another version or doesn't know the request.
         Ok(_) => {
             return Update::NeedsSetup(format!(

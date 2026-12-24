@@ -7,7 +7,7 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
-use router_common::SERVICE_NAME;
+use netsplit_common::SERVICE_NAME;
 use tokio::sync::watch;
 use tracing::{error, info, warn};
 use windows_service::service::{
@@ -21,13 +21,13 @@ use windows_service::{define_windows_service, service_dispatcher};
 
 use crate::rules::data_dir;
 
-const DISPLAY_NAME: &str = "App-Router";
+const DISPLAY_NAME: &str = "NetSplit";
 const DESCRIPTION: &str =
     "Lets you choose which internet connection (Wi-Fi, hotspot, Ethernet) each application uses.";
 
 define_windows_service!(ffi_service_main, service_main);
 
-/// Called when the SCM starts us as `router-service.exe service`.
+/// Called when the SCM starts us as `netsplit-service.exe service`.
 pub fn run_dispatcher() -> Result<()> {
     service_dispatcher::start(SERVICE_NAME, ffi_service_main)
         .context("failed to start the service dispatcher (this command is only meant to be invoked by Windows)")
@@ -98,15 +98,15 @@ fn init_file_logging() {
 }
 
 /// Files that make up the app; they live side by side.
-const SERVICE_EXE: &str = "router-service.exe";
-const UI_EXE: &str = "app-router.exe";
+const SERVICE_EXE: &str = "netsplit-service.exe";
+const UI_EXE: &str = "netsplit.exe";
 const FILES: [&str; 3] = [SERVICE_EXE, UI_EXE, "wintun.dll"];
 
 fn install_dir() -> PathBuf {
     std::env::var_os("ProgramFiles")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(r"C:\Program Files"))
-        .join("App-Router")
+        .join("NetSplit")
 }
 
 /// Copies the app into Program Files. The service runs as SYSTEM, so its files must
@@ -139,7 +139,7 @@ fn shortcut() -> PathBuf {
     std::env::var_os("ProgramData")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(r"C:\ProgramData"))
-        .join(r"Microsoft\Windows\Start Menu\Programs\App-Router.lnk")
+        .join(r"Microsoft\Windows\Start Menu\Programs\NetSplit.lnk")
 }
 
 fn create_shortcut(target: &Path) -> Result<()> {
@@ -189,6 +189,7 @@ pub fn install() -> Result<()> {
 
     let dir = install_dir();
     copy_files(&dir)?;
+    crate::legacy::migrate(&data_dir()).context("failed to replace App-Router")?;
     let info = ServiceInfo {
         name: SERVICE_NAME.into(),
         display_name: DISPLAY_NAME.into(),
@@ -226,15 +227,15 @@ pub fn install() -> Result<()> {
     service.set_failure_actions_on_non_crash_failures(true)?;
 
     // Stops Windows from dropping the second connection on its own.
-    match router_sys::policy::allow_simultaneous_connections() {
+    match netsplit_sys::policy::allow_simultaneous_connections() {
         Ok(()) => println!("Simultaneous connections policy set (fMinimizeConnections = 0)."),
         Err(e) => warn!("failed to set the simultaneous connections policy: {e}"),
     }
-    router_sys::firewall::ensure_rule(router_engine::TUN_IP, router_engine::PEER_IP)
+    netsplit_sys::firewall::ensure_rule(netsplit_engine::TUN_IP, netsplit_engine::PEER_IP)
         .context("failed to add the firewall rule")?;
     println!(
         "Firewall rule added ('{}').",
-        router_sys::firewall::RULE_NAME
+        netsplit_sys::firewall::RULE_NAME
     );
 
     service
@@ -259,8 +260,8 @@ pub fn uninstall() -> Result<()> {
 
     stop(&service)?;
     service.delete()?;
-    if router_sys::firewall::rule_exists() {
-        router_sys::firewall::remove_rule()?;
+    if netsplit_sys::firewall::rule_exists() {
+        netsplit_sys::firewall::remove_rule()?;
     }
     let _ = std::fs::remove_file(shortcut());
     println!(

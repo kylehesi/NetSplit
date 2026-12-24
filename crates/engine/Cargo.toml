@@ -1,11 +1,11 @@
 [package]
-name = "router-engine"
+name = "netsplit-engine"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
 [dependencies]
-router-sys.workspace = true
+netsplit-sys.workspace = true
 anyhow.workspace = true
 tokio.workspace = true
 tracing.workspace = true

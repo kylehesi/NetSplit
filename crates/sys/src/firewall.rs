@@ -10,7 +10,7 @@ use std::net::Ipv4Addr;
 use std::os::windows::process::CommandExt;
 use std::process::{Command, Stdio};
 
-pub const RULE_NAME: &str = "Router TUN";
+pub const RULE_NAME: &str = "NetSplit TUN";
 
 fn netsh() -> Command {
     let mut cmd = Command::new("netsh");
@@ -56,9 +56,13 @@ pub fn ensure_rule(local: Ipv4Addr, peer: Ipv4Addr) -> io::Result<()> {
 }
 
 pub fn remove_rule() -> io::Result<()> {
+    remove_rule_named(RULE_NAME)
+}
+
+pub fn remove_rule_named(name: &str) -> io::Result<()> {
     let status = netsh()
         .args(["advfirewall", "firewall", "delete", "rule"])
-        .raw_arg(format!("name=\"{RULE_NAME}\""))
+        .raw_arg(format!("name=\"{name}\""))
         .status()?;
     if !status.success() {
         return Err(io::Error::other("failed to delete firewall rule"));

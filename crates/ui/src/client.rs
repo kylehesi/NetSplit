@@ -4,7 +4,7 @@ use std::fs::{File, OpenOptions};
 use std::io::{self, BufRead, BufReader, Write};
 use std::time::Duration;
 
-use router_common::{Request, Response, PIPE_NAME};
+use netsplit_common::{Request, Response, PIPE_NAME};
 
 const ERROR_PIPE_BUSY: i32 = 231;
 

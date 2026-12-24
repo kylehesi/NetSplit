@@ -42,16 +42,16 @@ jobs:
 
       - name: Package
         run: |
-          $dir = "router-windows-x64"
+          $dir = "netsplit-windows-x64"
           New-Item -ItemType Directory $dir | Out-Null
-          Copy-Item target/release/router-service.exe, target/release/app-router.exe, target/release/wintun.dll, Router.bat, README.md $dir
+          Copy-Item target/release/netsplit-service.exe, target/release/netsplit.exe, target/release/wintun.dll, NetSplit.bat, README.md $dir
           Copy-Item third_party/wintun-*/wintun/LICENSE.txt "$dir/wintun-LICENSE.txt"
           Compress-Archive -Path "$dir/*" -DestinationPath "$dir.zip"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: router-windows-x64
-          path: router-windows-x64.zip
+          name: netsplit-windows-x64
+          path: netsplit-windows-x64.zip
           if-no-files-found: error
 
   release:
@@ -64,9 +64,9 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: router-windows-x64
+          name: netsplit-windows-x64
 
       - uses: softprops/action-gh-release@v2
         with:
-          files: router-windows-x64.zip
+          files: netsplit-windows-x64.zip
           generate_release_notes: true

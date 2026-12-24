@@ -1,8 +1,9 @@
-//! Router background service and diagnostic commands.
+//! NetSplit background service and diagnostic commands.
 
 mod control;
 mod diag;
 mod ipc;
+mod legacy;
 mod monitor;
 mod policy;
 mod rules;
@@ -16,9 +17,9 @@ use anyhow::{Context, Result};
 use tokio::sync::watch;
 use tracing::info;
 
-const HELP: &str = "Router service
+const HELP: &str = "NetSplit service
 
-Usage: router-service <command>
+Usage: netsplit-service <command>
 
   run [--engine]  Run in the console (development; stop with Ctrl+C).
                   --engine: also start routing (all traffic; administrator)
@@ -46,7 +47,7 @@ fn main() -> ExitCode {
         Some("install") => {
             let result = winsvc::install();
             // The UI runs this without a console window; leave the reason where it can find it.
-            let log = rules::data_dir().join(router_common::SETUP_ERROR_FILE);
+            let log = rules::data_dir().join(netsplit_common::SETUP_ERROR_FILE);
             let _ = match &result {
                 Ok(()) => std::fs::remove_file(log),
                 Err(e) => std::fs::create_dir_all(rules::data_dir())
@@ -117,7 +118,7 @@ pub fn wintun_path() -> Result<PathBuf> {
 fn run_console(with_engine: bool) -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(env_filter())
-        .with_ansi(router_sys::console::enable_ansi())
+        .with_ansi(netsplit_sys::console::enable_ansi())
         .init();
     let rt = tokio::runtime::Runtime::new()?;
     rt.block_on(async {

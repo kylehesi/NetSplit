@@ -4,8 +4,8 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 use std::time::Instant;
 
-use router_common::{AdapterInfo, AdapterKind, AppInfo, Rule, Status, BLOCK_TARGET};
-use router_sys::shell;
+use netsplit_common::{AdapterInfo, AdapterKind, AppInfo, Rule, Status, BLOCK_TARGET};
+use netsplit_sys::shell;
 use serde::{Deserialize, Serialize};
 use slint::{Color, Rgba8Pixel, SharedPixelBuffer};
 
@@ -77,7 +77,7 @@ pub struct Builder {
 impl Builder {
     pub fn new() -> Self {
         let file = std::env::var_os("LOCALAPPDATA")
-            .map(|dir| PathBuf::from(dir).join("App-Router").join("known.json"));
+            .map(|dir| PathBuf::from(dir).join("NetSplit").join("known.json"));
         let known = file
             .as_ref()
             .and_then(|f| std::fs::read(f).ok())
@@ -309,7 +309,7 @@ fn kind_label(a: &AdapterInfo) -> &'static str {
 }
 
 fn is_own(exe: &str) -> bool {
-    matches!(exe, "app-router.exe" | "router-service.exe")
+    matches!(exe, "netsplit.exe" | "netsplit-service.exe")
 }
 
 /// Windows components, and protected processes whose path can't be read.
@@ -406,7 +406,7 @@ mod tests {
                 app("game.exe", r"D:\game.exe", 3),
                 app("idle.exe", r"D:\idle.exe", 0),
                 app("svchost.exe", r"C:\Windows\System32\svchost.exe", 5),
-                app("app-router.exe", r"D:\app-router.exe", 1),
+                app("netsplit.exe", r"D:\netsplit.exe", 1),
             ],
             rules: vec![rule("game.exe", "phone"), rule("chat.exe", BLOCK_TARGET)],
         }
@@ -441,7 +441,7 @@ mod tests {
         let view = builder().build(&snapshot(), true);
         let exes: Vec<_> = view.apps.iter().map(|a| a.exe.as_str()).collect();
         assert!(exes.contains(&"svchost.exe") && exes.contains(&"idle.exe"));
-        assert!(!exes.contains(&"app-router.exe"));
+        assert!(!exes.contains(&"netsplit.exe"));
     }
 
     #[test]

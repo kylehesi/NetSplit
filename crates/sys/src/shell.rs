@@ -280,7 +280,7 @@ mod tests {
 
     #[test]
     fn second_instance_wakes_the_first() {
-        let name = format!("app-router-test-{}", std::process::id());
+        let name = format!("netsplit-test-{}", std::process::id());
         let first = SingleInstance::acquire(&name).unwrap().unwrap();
         assert!(SingleInstance::acquire(&name).unwrap().is_none());
         first.wait_for_launch(); // returns at once: the second launch signalled it

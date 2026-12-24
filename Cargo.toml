@@ -9,14 +9,14 @@ members = [
 ]
 
 [workspace.package]
-version = "0.2.0"
+version = "0.3.0"
 edition = "2021"
 publish = false
 
 [workspace.dependencies]
-router-common = { path = "crates/common" }
-router-sys = { path = "crates/sys" }
-router-engine = { path = "crates/engine" }
+netsplit-common = { path = "crates/common" }
+netsplit-sys = { path = "crates/sys" }
+netsplit-engine = { path = "crates/engine" }
 
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }

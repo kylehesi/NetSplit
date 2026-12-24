@@ -115,7 +115,7 @@ Effort: **S** about a day, **M** a few days, **L** a week or more.
 
 - [ ] **E1 — Installer (MSI)** (M)
   Installs the service, firewall rule, policy and Start menu shortcut; cleans everything up on
-  uninstall. Replaces `Router.bat` for end users.
+  uninstall. Replaces `NetSplit.bat` for end users.
 - [ ] **E2 — Code signing** (S + cost)
   Authenticode signing so Smart App Control and SmartScreen don't block the app (not the same as
   driver signing; low-cost monthly options exist).

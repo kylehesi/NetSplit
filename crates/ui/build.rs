@@ -7,8 +7,8 @@ fn main() {
     println!("cargo:rerun-if-changed=ui/app.ico");
     winresource::WindowsResource::new()
         .set_icon("ui/app.ico")
-        .set("FileDescription", "App-Router")
-        .set("ProductName", "App-Router")
+        .set("FileDescription", "NetSplit")
+        .set("ProductName", "NetSplit")
         .compile()
         .expect("failed to compile the Windows resources");
 }

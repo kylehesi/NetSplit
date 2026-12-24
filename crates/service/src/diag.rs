@@ -5,14 +5,14 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{bail, Context, Result};
-use router_common::{AdapterInfo, AdapterKind};
-use router_engine::flows::FlowTable;
-use router_engine::{bind, packet, tun, Engine, EngineConfig, Proto};
-use router_sys::netcfg::IpPrefix;
+use netsplit_common::{AdapterInfo, AdapterKind};
+use netsplit_engine::flows::FlowTable;
+use netsplit_engine::{bind, packet, tun, Engine, EngineConfig, Proto};
+use netsplit_sys::netcfg::IpPrefix;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 pub fn adapters() -> Result<()> {
-    let list = router_sys::adapters::list_adapters()?;
+    let list = netsplit_sys::adapters::list_adapters()?;
     println!(
         "{:>4}  {:<22} {:<9} {:<10} {:<22} {:<16} {:<16} {:>6}",
         "Idx", "Name", "Type", "Status", "SSID", "IPv4", "Gateway", "Metric"
@@ -41,7 +41,7 @@ pub fn adapters() -> Result<()> {
 }
 
 pub fn apps() -> Result<()> {
-    let apps = router_sys::processes::network_apps()?;
+    let apps = netsplit_sys::processes::network_apps()?;
     println!("{:<32} {:>5} {:>5}  PID", "Application", "TCP", "UDP");
     for app in &apps {
         let pids: Vec<String> = app.pids.iter().map(u32::to_string).collect();
@@ -59,7 +59,7 @@ pub fn apps() -> Result<()> {
 
 pub fn probe(name: Option<&str>) -> Result<()> {
     let Some(name) = name else {
-        bail!("adapter name required, e.g. router-service probe \"Wi-Fi\"");
+        bail!("adapter name required, e.g. netsplit-service probe \"Wi-Fi\"");
     };
     let adapter = find_adapter(name)?;
     println!(
@@ -78,7 +78,7 @@ pub fn probe(name: Option<&str>) -> Result<()> {
 }
 
 pub fn tun_test() -> Result<()> {
-    if !router_sys::security::is_elevated() {
+    if !netsplit_sys::security::is_elevated() {
         bail!("run as administrator");
     }
     let tun = tun::Tun::open(&crate::wintun_path()?)?;
@@ -113,15 +113,15 @@ pub fn tun_test() -> Result<()> {
 }
 
 pub fn firewall() -> Result<()> {
-    if !router_sys::security::is_elevated() {
+    if !netsplit_sys::security::is_elevated() {
         bail!("run as administrator");
     }
-    router_sys::firewall::ensure_rule(router_engine::TUN_IP, router_engine::PEER_IP)?;
+    netsplit_sys::firewall::ensure_rule(netsplit_engine::TUN_IP, netsplit_engine::PEER_IP)?;
     println!(
         "Firewall rule added: '{}' (inbound TCP, {} -> {}).",
-        router_sys::firewall::RULE_NAME,
-        router_engine::PEER_IP,
-        router_engine::TUN_IP
+        netsplit_sys::firewall::RULE_NAME,
+        netsplit_engine::PEER_IP,
+        netsplit_engine::TUN_IP
     );
     Ok(())
 }
@@ -130,16 +130,16 @@ pub fn firewall() -> Result<()> {
 /// and UDP end to end using this process's own (not adapter-bound) sockets.
 /// All other traffic keeps taking its normal path.
 pub fn engine_test(adapter: Option<&str>) -> Result<()> {
-    if !router_sys::security::is_elevated() {
+    if !netsplit_sys::security::is_elevated() {
         bail!("run as administrator");
     }
     let dll = crate::wintun_path()?;
     if !dll.exists() {
         bail!("{} not found; run scripts\\fetch-wintun.ps1", dll.display());
     }
-    if !router_sys::firewall::rule_exists() {
+    if !netsplit_sys::firewall::rule_exists() {
         println!(
-            "Warning: firewall rule missing, the TCP test may fail ('router-service firewall')."
+            "Warning: firewall rule missing, the TCP test may fail ('netsplit-service firewall')."
         );
     }
     let force = adapter.map(find_adapter).transpose()?;
@@ -149,9 +149,9 @@ pub fn engine_test(adapter: Option<&str>) -> Result<()> {
 
     tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::new(
-            "warn,wintun=off,router_engine=debug,router_service=debug",
+            "warn,wintun=off,netsplit_engine=debug,netsplit_service=debug",
         ))
-        .with_ansi(router_sys::console::enable_ansi())
+        .with_ansi(netsplit_sys::console::enable_ansi())
         .init();
 
     let rt = tokio::runtime::Runtime::new()?;
@@ -308,7 +308,7 @@ pub fn watch() -> Result<()> {
     };
 
     let (tx, rx) = std::sync::mpsc::channel();
-    let _watcher = router_sys::notify::watch_changes(move || {
+    let _watcher = netsplit_sys::notify::watch_changes(move || {
         let _ = tx.send(());
     })?;
     let start = Instant::now();
@@ -433,7 +433,7 @@ pub fn doctor() -> Result<()> {
     };
 
     check(
-        router_sys::security::is_elevated(),
+        netsplit_sys::security::is_elevated(),
         "Administrator privileges",
         "Open the terminal as administrator to create the TUN and install the service.",
     );
@@ -446,22 +446,22 @@ pub fn doctor() -> Result<()> {
     );
 
     check(
-        router_sys::firewall::rule_exists(),
-        &format!("Firewall rule ('{}')", router_sys::firewall::RULE_NAME),
-        "Run 'router-service firewall' (or 'install') in an administrator terminal.",
+        netsplit_sys::firewall::rule_exists(),
+        &format!("Firewall rule ('{}')", netsplit_sys::firewall::RULE_NAME),
+        "Run 'netsplit-service firewall' (or 'install') in an administrator terminal.",
     );
 
-    let policy = router_sys::policy::minimize_connections();
+    let policy = netsplit_sys::policy::minimize_connections();
     check(
         policy == Some(0),
         &format!(
             "Simultaneous connections policy (fMinimizeConnections = {})",
             policy.map_or("not set".to_string(), |v| v.to_string())
         ),
-        "Windows may drop the second connection; 'router-service install' fixes this.",
+        "Windows may drop the second connection; 'netsplit-service install' fixes this.",
     );
 
-    let adapters = router_sys::adapters::list_adapters()?;
+    let adapters = netsplit_sys::adapters::list_adapters()?;
     let online: Vec<&AdapterInfo> = adapters
         .iter()
         .filter(|a| a.connected && a.has_internet_route())
@@ -486,7 +486,7 @@ pub fn doctor() -> Result<()> {
 }
 
 fn find_adapter(name: &str) -> Result<AdapterInfo> {
-    let list = router_sys::adapters::list_adapters()?;
+    let list = netsplit_sys::adapters::list_adapters()?;
     let wanted = name.to_lowercase();
     list.into_iter()
         .find(|a| {

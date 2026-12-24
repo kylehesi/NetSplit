@@ -213,7 +213,7 @@ component SettingsRow inherits HorizontalLayout {
 }
 
 export component MainWindow inherits Window {
-    title: "App-Router";
+    title: "NetSplit";
     icon: @image-url("app.png");
     no-frame: true;
     background: transparent;
@@ -267,8 +267,16 @@ export component MainWindow inherits Window {
                     padding-left: 16px;
                     padding-right: 8px;
                     spacing: 10px;
+                    VerticalLayout {
+                        alignment: center;
+                        Image {
+                            source: @image-url("app.png");
+                            width: 22px;
+                            height: 22px;
+                        }
+                    }
                     Text {
-                        text: "App-Router";
+                        text: "NetSplit";
                         font-size: 16px;
                         font-weight: 600;
                         vertical-alignment: center;
@@ -332,7 +340,7 @@ export component MainWindow inherits Window {
                     font-weight: 600;
                 }
                 Text {
-                    text: "App-Router needs a background service to steer traffic. Windows asks for administrator permission once, then the app runs without it.";
+                    text: "NetSplit needs a background service to steer traffic. Windows asks for administrator permission once, then the app runs without it.";
                     color: Theme.soft;
                     wrap: word-wrap;
                 }
@@ -509,7 +517,7 @@ export component Tray inherits SystemTrayIcon {
     in property <bool> routing;
     in property <bool> ready;
     icon: root.routing ? @image-url("tray-on.png") : @image-url("tray-off.png");
-    tooltip: !root.ready ? "App-Router" : root.routing ? "App-Router: routing on" : "App-Router: routing off";
+    tooltip: !root.ready ? "NetSplit" : root.routing ? "NetSplit: routing on" : "NetSplit: routing off";
 
     clicked => { root.icon-clicked(); }
 
@@ -520,7 +528,7 @@ export component Tray inherits SystemTrayIcon {
 
     Menu {
         MenuItem {
-            title: "Open App-Router";
+            title: "Open NetSplit";
             activated => { root.open(); }
         }
         MenuItem {
