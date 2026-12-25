@@ -2767,14 +2767,14 @@ dependencies = [
 
 [[package]]
 name = "netsplit-common"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "serde",
 ]
 
 [[package]]
 name = "netsplit-engine"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "netsplit-sys",
@@ -2786,7 +2786,7 @@ dependencies = [
 
 [[package]]
 name = "netsplit-service"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "netsplit-common",
@@ -2798,11 +2798,12 @@ dependencies = [
  "tracing-subscriber",
  "windows-service",
  "windows-sys 0.59.0",
+ "winresource",
 ]
 
 [[package]]
 name = "netsplit-sys"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "netsplit-common",
  "windows-sys 0.59.0",
@@ -2810,7 +2811,7 @@ dependencies = [
 
 [[package]]
 name = "netsplit-ui"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "netsplit-common",
  "netsplit-sys",

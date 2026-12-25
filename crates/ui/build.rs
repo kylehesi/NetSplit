@@ -9,6 +9,8 @@ fn main() {
         .set_icon("ui/app.ico")
         .set("FileDescription", "NetSplit")
         .set("ProductName", "NetSplit")
+        .set("CompanyName", "kylehesi")
+        .set("LegalCopyright", "Copyright (c) 2026 kylehesi, MIT License")
         .compile()
         .expect("failed to compile the Windows resources");
 }

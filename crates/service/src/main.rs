@@ -3,7 +3,6 @@
 mod control;
 mod diag;
 mod ipc;
-mod legacy;
 mod monitor;
 mod policy;
 mod rules;

@@ -1,4 +1,4 @@
-import { ListView, Palette } from "std-widgets.slint";
+import { AboutSlint, ListView, Palette } from "std-widgets.slint";
 
 /// One internet connection, shown as a card and as a choice on every app row.
 export struct Connection {
@@ -477,7 +477,13 @@ export component MainWindow inherits Window {
                 }
                 Divider { }
                 SettingsRow {
-                    title: "Version " + root.version;
+                    title: "NetSplit " + root.version;
+                    note: "Free and open source under the MIT license.\ngithub.com/kylehesi/NetSplit";
+                    // Slint's royalty-free license asks for this attribution.
+                    AboutSlint {
+                        width: 130px;
+                        height: self.min-height;
+                    }
                 }
             }
 

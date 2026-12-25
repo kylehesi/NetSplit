@@ -81,9 +81,20 @@ netsplit-service watch                     # show adapters becoming available/un
 rejection and failover (an open connection is reset when its adapter is marked unavailable)
 end to end; all other traffic is left untouched.
 
-`NetSplit.bat` in the repository root opens a menu with these commands.
-
 ## Continuous integration
 
-Every push and pull request runs `cargo fmt --check`, `cargo clippy -D warnings`, the tests
-and a release build on Windows. Pushing a tag such as `v0.2.0` also publishes a release.
+Every push and pull request checks formatting, clippy and the tests, builds the installer
+(`installer/netsplit.iss`) and then uses it on the build machine: install, engine test with real
+traffic, update over a running copy, uninstall, and a check that nothing is left behind
+(`scripts/test-installer.ps1`). A tag such as `v0.4.0` also publishes the installer; the tag has to
+match the version in `Cargo.toml`.
+
+## What setup changes on the PC
+
+| Change | Undone by uninstalling |
+|---|---|
+| Files in `C:\Program Files\NetSplit`, Start menu shortcut | yes |
+| `NetSplit` service, runs as SYSTEM | yes |
+| `NetSplit TUN` firewall rule | yes |
+| `fMinimizeConnections = 0`, so Windows keeps two connections up | yes, the old value is put back |
+| Rules and settings in `C:\ProgramData\NetSplit` | the uninstaller asks |

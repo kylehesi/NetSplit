@@ -8,10 +8,10 @@ use std::ffi::c_void;
 use std::io;
 use std::ptr;
 
-use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
 use windows_sys::Win32::System::Registry::{
-    RegCloseKey, RegCreateKeyExW, RegGetValueW, RegSetValueExW, HKEY, HKEY_LOCAL_MACHINE,
-    KEY_SET_VALUE, REG_DWORD, REG_OPTION_NON_VOLATILE, RRF_RT_REG_DWORD,
+    RegCloseKey, RegCreateKeyExW, RegDeleteKeyValueW, RegGetValueW, RegSetValueExW, HKEY,
+    HKEY_LOCAL_MACHINE, KEY_SET_VALUE, REG_DWORD, REG_OPTION_NON_VOLATILE, RRF_RT_REG_DWORD,
 };
 
 use crate::util::{to_wide, win32_err};
@@ -41,6 +41,22 @@ pub fn minimize_connections() -> Option<u32> {
 
 /// Allows multiple connections to stay up at the same time. Requires administrator rights.
 pub fn allow_simultaneous_connections() -> io::Result<()> {
+    set(0)
+}
+
+/// Puts back what [`minimize_connections`] returned before NetSplit changed it.
+pub fn restore(previous: Option<u32>) -> io::Result<()> {
+    if let Some(value) = previous {
+        return set(value);
+    }
+    let (key, name) = (to_wide(KEY), to_wide(VALUE));
+    match unsafe { RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, key.as_ptr(), name.as_ptr()) } {
+        ERROR_SUCCESS | ERROR_FILE_NOT_FOUND => Ok(()),
+        e => Err(win32_err(e)),
+    }
+}
+
+fn set(value: u32) -> io::Result<()> {
     let key = to_wide(KEY);
     let name = to_wide(VALUE);
     let mut hkey: HKEY = ptr::null_mut();
@@ -60,7 +76,6 @@ pub fn allow_simultaneous_connections() -> io::Result<()> {
     if ret != ERROR_SUCCESS {
         return Err(win32_err(ret));
     }
-    let value = 0u32;
     let ret = unsafe {
         RegSetValueExW(
             hkey,

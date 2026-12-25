@@ -171,6 +171,30 @@ fn stop(service: &Service) -> Result<()> {
     Ok(())
 }
 
+/// Holds the policy value from before the installation, so uninstalling can put it back.
+fn policy_backup() -> PathBuf {
+    data_dir().join("previous-policy.json")
+}
+
+fn keep_all_connections_up() -> std::io::Result<()> {
+    let previous = netsplit_sys::policy::minimize_connections();
+    if previous == Some(0) {
+        return Ok(()); // already allowed, by an earlier installation or by the user
+    }
+    std::fs::create_dir_all(data_dir())?;
+    std::fs::write(policy_backup(), serde_json::to_vec(&previous)?)?;
+    netsplit_sys::policy::allow_simultaneous_connections()
+}
+
+fn restore_policy() -> Result<()> {
+    let Ok(saved) = std::fs::read(policy_backup()) else {
+        return Ok(()); // we never changed it
+    };
+    netsplit_sys::policy::restore(serde_json::from_slice(&saved)?)?;
+    std::fs::remove_file(policy_backup())?;
+    Ok(())
+}
+
 /// Installs the app, or updates and restarts it if it is already installed.
 pub fn install() -> Result<()> {
     let manager = ServiceManager::local_computer(
@@ -189,7 +213,6 @@ pub fn install() -> Result<()> {
 
     let dir = install_dir();
     copy_files(&dir)?;
-    crate::legacy::migrate(&data_dir()).context("failed to replace App-Router")?;
     let info = ServiceInfo {
         name: SERVICE_NAME.into(),
         display_name: DISPLAY_NAME.into(),
@@ -227,9 +250,8 @@ pub fn install() -> Result<()> {
     service.set_failure_actions_on_non_crash_failures(true)?;
 
     // Stops Windows from dropping the second connection on its own.
-    match netsplit_sys::policy::allow_simultaneous_connections() {
-        Ok(()) => println!("Simultaneous connections policy set (fMinimizeConnections = 0)."),
-        Err(e) => warn!("failed to set the simultaneous connections policy: {e}"),
+    if let Err(e) = keep_all_connections_up() {
+        warn!("failed to set the simultaneous connections policy: {e}");
     }
     netsplit_sys::firewall::ensure_rule(netsplit_engine::TUN_IP, netsplit_engine::PEER_IP)
         .context("failed to add the firewall rule")?;
@@ -263,10 +285,10 @@ pub fn uninstall() -> Result<()> {
     if netsplit_sys::firewall::rule_exists() {
         netsplit_sys::firewall::remove_rule()?;
     }
+    if let Err(e) = restore_policy() {
+        warn!("failed to restore the simultaneous connections policy: {e:#}");
+    }
     let _ = std::fs::remove_file(shortcut());
-    println!(
-        "Service removed. You can now delete {}.",
-        install_dir().display()
-    );
+    println!("Service, firewall rule and shortcut removed.");
     Ok(())
 }

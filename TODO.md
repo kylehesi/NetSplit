@@ -113,9 +113,9 @@ Effort: **S** about a day, **M** a few days, **L** a week or more.
 
 ## E. Distribution and infrastructure
 
-- [ ] **E1 — Installer (MSI)** (M)
+- [x] **E1 — Installer (MSI)** (M)
   Installs the service, firewall rule, policy and Start menu shortcut; cleans everything up on
-  uninstall. Replaces `NetSplit.bat` for end users.
+  uninstall.
 - [ ] **E2 — Code signing** (S + cost)
   Authenticode signing so Smart App Control and SmartScreen don't block the app (not the same as
   driver signing; low-cost monthly options exist).
@@ -123,7 +123,7 @@ Effort: **S** about a day, **M** a few days, **L** a week or more.
   New versions from GitHub Releases.
 - [x] **E4 — GitHub Actions CI** (S)
   Build, clippy and tests on every push; release binaries on tags.
-- [ ] **E5 — Choose a license** (S)
+- [x] **E5 — Choose a license** (S)
   The repo is public but has no license, which legally means "all rights reserved".
 - [ ] **E6 — Logging and diagnostics** (S)
   Rotating log files, log viewer in the UI, crash reports.

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [master]
+    branches: [master, "try/**"]
     tags: ["v*"]
   pull_request:
 
@@ -14,7 +14,7 @@ env:
 
 jobs:
   check:
-    name: Build and test
+    name: Format, clippy and tests
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
@@ -34,39 +34,65 @@ jobs:
       - name: Test
         run: cargo test --workspace
 
+  installer:
+    name: Build and try the installer
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+
+      - uses: Swatinem/rust-cache@v2
+
       - name: Build release
         run: cargo build --release
 
       - name: Fetch wintun.dll
         run: ./scripts/fetch-wintun.ps1
 
-      - name: Package
+      - name: Collect third-party licenses
+        run: ./scripts/third-party.ps1
+
+      - name: Build the installer
         run: |
-          $dir = "netsplit-windows-x64"
-          New-Item -ItemType Directory $dir | Out-Null
-          Copy-Item target/release/netsplit-service.exe, target/release/netsplit.exe, target/release/wintun.dll, NetSplit.bat, README.md $dir
-          Copy-Item third_party/wintun-*/wintun/LICENSE.txt "$dir/wintun-LICENSE.txt"
-          Compress-Archive -Path "$dir/*" -DestinationPath "$dir.zip"
+          $version = (cargo metadata --no-deps --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ("$env:GITHUB_REF" -like "refs/tags/v*" -and "$env:GITHUB_REF_NAME" -ne "v$version") {
+            throw "The tag is $env:GITHUB_REF_NAME but Cargo.toml says $version"
+          }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /Qp "/DAppVersion=$version" installer\netsplit.iss
+          if ($LASTEXITCODE) { throw "ISCC failed" }
+
+      - name: Install, update and uninstall it
+        run: ./scripts/test-installer.ps1
+
+      - name: Checksum
+        run: |
+          $hash = (Get-FileHash target/installer/NetSplit-Setup.exe).Hash.ToLower()
+          Set-Content target/installer/SHA256SUMS.txt "$hash  NetSplit-Setup.exe"
 
       - uses: actions/upload-artifact@v4
         with:
-          name: netsplit-windows-x64
-          path: netsplit-windows-x64.zip
+          name: NetSplit-Setup
+          path: |
+            target/installer/NetSplit-Setup.exe
+            target/installer/SHA256SUMS.txt
           if-no-files-found: error
 
   release:
     name: Publish release
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: check
+    needs: [check, installer]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: netsplit-windows-x64
+          name: NetSplit-Setup
 
       - uses: softprops/action-gh-release@v2
         with:
-          files: netsplit-windows-x64.zip
+          files: |
+            NetSplit-Setup.exe
+            SHA256SUMS.txt
           generate_release_notes: true

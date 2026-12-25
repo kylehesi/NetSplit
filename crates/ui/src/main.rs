@@ -60,7 +60,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Ok(()); // the running instance was asked to show its window
     };
 
-    take_over_old_name();
     let ui = MainWindow::new()?;
     let tray = Tray::new()?;
     ui.set_connections(ModelRc::new(VecModel::<Connection>::default()));
@@ -101,20 +100,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     slint::run_event_loop()?;
     Ok(())
-}
-
-/// The app used to be called App-Router; keeps what this user had set up under that name.
-fn take_over_old_name() {
-    const OLD_NAME: &str = "App-Router";
-    if let Some(local) = std::env::var_os("LOCALAPPDATA").map(PathBuf::from) {
-        if !local.join(APP_NAME).exists() {
-            let _ = std::fs::rename(local.join(OLD_NAME), local.join(APP_NAME));
-        }
-    }
-    if shell::starts_with_windows(OLD_NAME) {
-        let _ = start_with_windows(true);
-        let _ = shell::set_starts_with_windows(OLD_NAME, None);
-    }
 }
 
 fn start_with_windows(on: bool) -> io::Result<()> {
@@ -291,7 +276,7 @@ fn set_up() -> io::Result<()> {
     let installer = std::env::current_exe()?.with_file_name("netsplit-service.exe");
     if !installer.exists() {
         return Err(io::Error::other(format!(
-            "{} is missing. Extract the whole ZIP and try again.",
+            "{} is missing. Install NetSplit again.",
             installer.display()
         )));
     }
@@ -368,16 +353,7 @@ fn fetch(visible: bool, builder: &mut Builder, all_apps: bool) -> Update {
     let own = env!("CARGO_PKG_VERSION");
     let status = match client::request(&Request::GetStatus) {
         Ok(Response::Status(status)) if status.version == own => status,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {
-            let renamed = std::env::var_os("ProgramFiles")
-                .is_some_and(|dir| PathBuf::from(dir).join("App-Router").exists());
-            let note = if renamed {
-                "App-Router is now NetSplit. Setup moves your rules over and removes the old version."
-            } else {
-                ""
-            };
-            return Update::NeedsSetup(note.into());
-        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Update::NeedsSetup(String::new()),
         // An older service answers with another version or doesn't know the request.
         Ok(_) => {
             return Update::NeedsSetup(format!(

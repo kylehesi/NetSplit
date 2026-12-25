@@ -21,13 +21,17 @@ adapter or a network cable works just as well.
 
 ## Install
 
-1. Download `netsplit-windows-x64.zip` from [Releases](https://github.com/kylehesi/NetSplit/releases)
-   and extract it.
-2. Open `netsplit.exe` and press **Set up**. Windows asks for administrator permission this one time.
-3. From then on, open NetSplit from the Start menu.
+1. Download `NetSplit-Setup.exe` from [Releases](https://github.com/kylehesi/NetSplit/releases/latest)
+   and run it.
+2. Open NetSplit from the Start menu. It lives next to the clock from then on.
 
-The files aren't code-signed yet, so Windows may warn about an unknown publisher. If you'd rather
-not trust a download, [build it yourself](#build-it-yourself).
+New versions install over the old one and keep your rules. To remove NetSplit, uninstall it like any
+other program under **Settings > Apps**; that also takes back everything setup changed.
+
+Releases aren't [code-signed](docs/code-signing.md) yet, so Windows may say "Windows protected your
+PC". Choose **More info > Run anyway** if you trust the download, or
+[build it yourself](#build-it-yourself). `SHA256SUMS.txt` on the release page has the checksum of the
+installer.
 
 ## Use it
 
@@ -74,10 +78,9 @@ target\release\netsplit.exe
 The second line downloads `wintun.dll` from wintun.net and checks that it is signed by WireGuard. If
 the build stops with `os error 4551`, Windows Smart App Control is blocking Rust's build scripts.
 
-## Uninstall
+Press **Set up** in the panel to install the service from your own build.
 
-Open a terminal as administrator, then delete the folder once the command is done:
+## License
 
-```powershell
-& "C:\Program Files\NetSplit\netsplit-service.exe" uninstall
-```
+[MIT](LICENSE). Use it, change it, share it, sell it; just keep the license text. The libraries inside
+have their own licenses, which the installer puts in `C:\Program Files\NetSplit\licenses`.

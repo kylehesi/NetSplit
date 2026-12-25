@@ -4,7 +4,8 @@
 
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
-$out = Join-Path (Split-Path -Parent $PSScriptRoot) 'crates\ui\ui'
+$root = Split-Path -Parent $PSScriptRoot
+$out = Join-Path $root 'crates\ui\ui'
 
 function New-Icon([int]$size, [string]$plug, [string]$waves) {
     $bmp = New-Object Drawing.Bitmap $size, $size
@@ -43,6 +44,7 @@ $blue, $orange = '#2a7bf5', '#ff7a1a'
 (New-Icon 64 $blue $orange).Save("$out\tray-on.png")
 (New-Icon 64 '#8b8e8b' '#a9aca9').Save("$out\tray-off.png")
 (New-Icon 64 $blue $orange).Save("$out\app.png")
+(New-Icon 220 $blue $orange).Save("$root\installer\logo.png")
 
 # .ico container with PNG images, readable by Windows Vista and later.
 $images = foreach ($size in 16, 20, 24, 32, 40, 48, 64, 256) {

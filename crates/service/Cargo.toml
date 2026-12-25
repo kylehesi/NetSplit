@@ -3,6 +3,8 @@ name = "netsplit-service"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
+license.workspace = true
+repository.workspace = true
 
 [dependencies]
 netsplit-common.workspace = true
@@ -15,3 +17,6 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 windows-service.workspace = true
 windows-sys.workspace = true
+
+[build-dependencies]
+winresource.workspace = true
