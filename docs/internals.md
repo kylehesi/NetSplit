@@ -93,7 +93,7 @@ match the version in `Cargo.toml`.
 
 | Change | Undone by uninstalling |
 |---|---|
-| Files in `C:\Program Files\NetSplit`, Start menu shortcut | yes |
+| Files in `C:\Program Files\NetSplit`, Start menu and desktop shortcuts | yes |
 | `NetSplit` service, runs as SYSTEM | yes |
 | `NetSplit TUN` firewall rule | yes |
 | `fMinimizeConnections = 0`, so Windows keeps two connections up | yes, the old value is put back |

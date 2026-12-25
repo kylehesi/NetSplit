@@ -23,7 +23,7 @@ adapter or a network cable works just as well.
 
 1. Download `NetSplit-Setup.exe` from [Releases](https://github.com/kylehesi/NetSplit/releases/latest)
    and run it.
-2. Open NetSplit from the Start menu. It lives next to the clock from then on.
+2. Open NetSplit from the desktop or the Start menu. It lives next to the clock from then on.
 
 New versions install over the old one and keep your rules. To remove NetSplit, uninstall it like any
 other program under **Settings > Apps**; that also takes back everything setup changed.

@@ -1,5 +1,5 @@
 ; NetSplit installer (Inno Setup 6). Built by CI:
-;   iscc /DAppVersion=0.4.0 installer\netsplit.iss
+;   iscc /DAppVersion=0.4.1 installer\netsplit.iss
 
 #ifndef AppVersion
   #error Pass the version: iscc /DAppVersion=x.y.z installer\netsplit.iss
@@ -43,6 +43,19 @@ SolidCompression=yes
 ReadyLabel1=Setup will install NetSplit on your computer.
 ReadyLabel2b=It adds a background service, a firewall rule for NetSplit's own virtual network adapter, and a Windows setting that keeps two internet connections up at the same time. Uninstalling removes all of it.
 
+[Tasks]
+; Start with Windows is on the last page instead: it belongs to the user, not to the
+; administrator that Setup runs as, and an update must not turn it back on.
+Name: desktopicon; Description: "Create a &desktop shortcut"; GroupDescription: "Shortcuts:"
+
+[InstallDelete]
+; Unticking the shortcut in an update removes the one from before.
+Type: files; Name: "{autodesktop}\NetSplit.lnk"; Tasks: not desktopicon
+
+[Icons]
+; The service adds the Start menu shortcut itself.
+Name: "{autodesktop}\NetSplit"; Filename: "{app}\netsplit.exe"; Tasks: desktopicon
+
 [Files]
 Source: "..\target\release\netsplit.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\release\netsplit-service.exe"; DestDir: "{app}"; Flags: ignoreversion
@@ -52,9 +65,15 @@ Source: "..\third_party\wintun-0.14.1\wintun\LICENSE.txt"; DestDir: "{app}\licen
 Source: "..\target\third-party.txt"; DestDir: "{app}\licenses"; DestName: "Third-party.txt"; Flags: ignoreversion
 
 [Run]
+Filename: "{app}\netsplit.exe"; Parameters: "--start-with-windows"; Description: "Start NetSplit with Windows"; Flags: postinstall skipifsilent runasoriginaluser unchecked; Check: not StartsWithWindows
 Filename: "{app}\netsplit.exe"; Description: "Open NetSplit"; Flags: nowait postinstall skipifsilent runasoriginaluser
 
 [Code]
+function StartsWithWindows: Boolean;
+begin
+  Result := RegValueExists(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'NetSplit');
+end;
+
 function Run(const FileName, Params: String): Integer;
 begin
   if not Exec(FileName, Params, '', SW_HIDE, ewWaitUntilTerminated, Result) then

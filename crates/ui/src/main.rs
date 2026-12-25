@@ -28,6 +28,8 @@ slint::include_modules!();
 const APP_NAME: &str = "NetSplit";
 /// Started this way at sign-in: only the tray icon, no window.
 const HIDDEN_ARG: &str = "--hidden";
+/// Used by the installer: turns on "Start with Windows" for this user and exits.
+const AUTOSTART_ARG: &str = "--start-with-windows";
 const POLL_VISIBLE: Duration = Duration::from_secs(2);
 const POLL_HIDDEN: Duration = Duration::from_secs(5);
 /// Width and height of `MainWindow` in main.slint.
@@ -56,6 +58,9 @@ enum Update {
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
+    if std::env::args().any(|a| a == AUTOSTART_ARG) {
+        return Ok(start_with_windows(true)?);
+    }
     let Some(instance) = SingleInstance::acquire(APP_NAME)? else {
         return Ok(()); // the running instance was asked to show its window
     };
