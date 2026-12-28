@@ -20,6 +20,7 @@ use std::time::Duration;
 
 use netsplit_common::AdapterInfo;
 use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::watch;
 use tokio::task::JoinSet;
 use tokio::time::Instant;
 
@@ -168,6 +169,7 @@ pub async fn run(
         line,
     };
     let mut watches = JoinSet::new(); // aborts them when dropped
+    let (stop, stopped) = watch::channel(());
     let mut router_watches = Vec::new();
     let mut recorders = Vec::new();
     for (i, line) in lines.iter().enumerate() {
@@ -178,6 +180,7 @@ pub async fn run(
                 line.if_index,
                 *target,
                 internet.clone(),
+                stopped.clone(),
             ));
         }
         if let Some(address) = line.router {
@@ -217,9 +220,9 @@ pub async fn run(
     };
     let (downloads, downloading) = transfer(Phase::Download, Direction::Download).await;
     let (uploads, uploading) = transfer(Phase::Upload, Direction::Upload).await;
-    // The last probes may still be answered, or turn out to be lost.
-    tokio::time::sleep_until(start + uploading.end + probe::TIMEOUT + PAUSE / 5).await;
-    drop((watches, router_watches));
+    drop(router_watches);
+    let _ = stop.send(());
+    while watches.join_next().await.is_some() {}
 
     downloads
         .into_iter()

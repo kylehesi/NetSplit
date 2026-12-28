@@ -11,14 +11,16 @@ use netsplit_engine::bind;
 use netsplit_sys::icmp::Pinger;
 use tokio::net::UdpSocket;
 use tokio::sync::mpsc::UnboundedSender;
+use tokio::sync::watch;
+use tokio::task::JoinSet;
 use tokio::time::{Instant, MissedTickBehavior};
 
 use crate::stats::Probe;
 use crate::Event;
 
 /// An answer later than this counts as lost. Generous, because a phone connection that is
-/// busy uploading can take two seconds.
-pub const TIMEOUT: Duration = Duration::from_secs(3);
+/// busy uploading can take more than three seconds without losing anything.
+const TIMEOUT: Duration = Duration::from_secs(10);
 const ROUTER_TIMEOUT: Duration = Duration::from_secs(1);
 const INTERVAL: Duration = Duration::from_millis(100);
 const ROUTER_INTERVAL: Duration = Duration::from_millis(200);
@@ -109,42 +111,47 @@ async fn collect(
     }
 }
 
-/// Probes `target` until the task is aborted.
-pub async fn watch_internet(if_index: u32, target: SocketAddr, recorder: Recorder) {
-    let Ok(socket) = bind::bind_udp(false, if_index).await else {
-        return;
-    };
+/// Probes `target` until `stop` changes, then waits for the answers still on their way.
+pub async fn watch_internet(
+    if_index: u32,
+    target: SocketAddr,
+    recorder: Recorder,
+    mut stop: watch::Receiver<()>,
+) {
     let mut ticker = tokio::time::interval(INTERVAL);
     ticker.set_missed_tick_behavior(MissedTickBehavior::Skip);
-    let mut waiting = HashMap::<u16, Instant>::new();
-    let mut id = 0u16;
+    let mut probes = JoinSet::new(); // aborts them when dropped
+    for id in (0..=u16::MAX).cycle() {
+        tokio::select! {
+            _ = ticker.tick() => {}
+            _ = stop.changed() => break,
+        }
+        while probes.try_join_next().is_some() {}
+        let recorder = recorder.clone();
+        probes.spawn(async move {
+            let sent = Instant::now();
+            // An error means the adapter is down, which is as good as no answer.
+            let answer = tokio::time::timeout(TIMEOUT, ask(if_index, target, id)).await;
+            let rtt = matches!(answer, Ok(Ok(()))).then(|| sent.elapsed());
+            if rtt.is_none() {
+                tokio::time::sleep_until(sent + TIMEOUT).await;
+            }
+            recorder.record(sent, rtt);
+        });
+    }
+    while probes.join_next().await.is_some() {}
+}
+
+/// Every query has its own socket, as with any DNS client. Some routers close the way back
+/// after the first answer, so further queries waiting on the same socket would look lost.
+async fn ask(if_index: u32, target: SocketAddr, id: u16) -> std::io::Result<()> {
+    let socket = bind::bind_udp(false, if_index).await?;
+    socket.send_to(&query(id), target).await?;
     let mut buf = [0u8; 1500];
     loop {
-        tokio::select! {
-            _ = ticker.tick() => {
-                waiting.retain(|_, sent| {
-                    let in_time = sent.elapsed() < TIMEOUT;
-                    if !in_time {
-                        recorder.record(*sent, None);
-                    }
-                    in_time
-                });
-                id = id.wrapping_add(1);
-                waiting.insert(id, Instant::now());
-                // An error means the adapter is down; the probe then times out as lost.
-                let _ = socket.send_to(&query(id), target).await;
-            }
-            received = socket.recv_from(&mut buf) => {
-                let Ok((2.., from)) = received else { continue };
-                let id = u16::from_be_bytes([buf[0], buf[1]]);
-                if from != target {
-                    continue;
-                }
-                if let Some(sent) = waiting.remove(&id) {
-                    let rtt = sent.elapsed();
-                    recorder.record(sent, Some(rtt).filter(|rtt| *rtt < TIMEOUT));
-                }
-            }
+        let (length, from) = socket.recv_from(&mut buf).await?;
+        if from == target && length > 2 && buf[..2] == id.to_be_bytes() {
+            return Ok(());
         }
     }
 }
@@ -175,4 +182,49 @@ pub fn watch_router(address: Ipv4Addr, router: Ipv4Addr, recorder: Recorder) -> 
         }
     });
     RouterWatch(stop)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Like some routers do: only one answer gets through per port, the rest are dropped.
+    #[tokio::test]
+    async fn answers_get_through_routers_that_let_in_only_one() {
+        const LOOPBACK: u32 = 1;
+        let server = Arc::new(UdpSocket::bind("127.0.0.1:0").await.unwrap());
+        let target = server.local_addr().unwrap();
+        tokio::spawn(async move {
+            let mut answered = std::collections::HashSet::new();
+            let mut buf = [0u8; 1500];
+            while let Ok((length, from)) = server.recv_from(&mut buf).await {
+                if !answered.insert(from.port()) {
+                    continue;
+                }
+                let (server, answer) = (server.clone(), buf[..length].to_vec());
+                tokio::spawn(async move {
+                    // Longer than the time between two probes.
+                    tokio::time::sleep(INTERVAL * 3).await;
+                    let _ = server.send_to(&answer, from).await;
+                });
+            }
+        });
+        let recorder = Recorder {
+            start: Instant::now(),
+            probes: Arc::default(),
+            events: tokio::sync::mpsc::unbounded_channel().0,
+            event: |line, probe| Event::Internet { line, probe },
+            line: 0,
+        };
+        let (stop, stopped) = watch::channel(());
+        let watching = tokio::spawn(watch_internet(LOOPBACK, target, recorder.clone(), stopped));
+        tokio::time::sleep(INTERVAL * 20).await;
+        stop.send(()).unwrap();
+        // Doesn't wait any longer than the answers take.
+        let answers = tokio::time::timeout(INTERVAL * 10, watching).await;
+        answers.unwrap().unwrap();
+        let probes = recorder.between(Duration::ZERO, TIMEOUT);
+        assert!(probes.len() > 10, "{}", probes.len());
+        assert!(probes.iter().all(|p| p.rtt.is_some()), "{probes:?}");
+    }
 }
