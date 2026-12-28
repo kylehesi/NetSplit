@@ -93,6 +93,9 @@ Effort: **S** about a day, **M** a few days, **L** a week or more.
   Back up rules or move them to another PC.
 - [x] **C12 — Localization infrastructure** (S)
   English base strings with translations (Slint `@tr()`), so a Turkish translation can be added.
+- [ ] **C13 — Speed test** (M)
+  Speed, delay under load and outages of all connections at the same time. The engine is done
+  (`netsplit-service speedtest`); its place in the panel is still open.
 
 ## D. Design and usability
 

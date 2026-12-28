@@ -4,6 +4,7 @@
 pub mod adapters;
 pub mod console;
 pub mod firewall;
+pub mod icmp;
 pub mod netcfg;
 pub mod notify;
 pub mod owner;

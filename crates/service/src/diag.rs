@@ -8,6 +8,8 @@ use anyhow::{bail, Context, Result};
 use netsplit_common::{AdapterInfo, AdapterKind};
 use netsplit_engine::flows::FlowTable;
 use netsplit_engine::{bind, packet, tun, Engine, EngineConfig, Proto};
+use netsplit_speedtest::stats::{Latency, Speed};
+use netsplit_speedtest::{server, Event, Failure, Line, Phase, Plan};
 use netsplit_sys::netcfg::IpPrefix;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -75,6 +77,111 @@ pub fn probe(name: Option<&str>) -> Result<()> {
         .with_context(|| format!("could not reach the internet via {}", adapter.friendly_name))?;
     println!("Public IP: {ip}");
     Ok(())
+}
+
+pub fn speedtest(args: &[String]) -> Result<()> {
+    let (mut plan, mut max_bytes, mut names) = (Plan::default(), None, Vec::new());
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        match arg.as_str() {
+            "--quick" => plan.quiet = Duration::from_secs(10),
+            "--max-mb" => {
+                let mb: u64 = args.next().context("--max-mb needs a number")?.parse()?;
+                max_bytes = Some(mb * 1_000_000);
+            }
+            name => names.push(name),
+        }
+    }
+    let adapters = if names.is_empty() {
+        let mut all = netsplit_sys::adapters::list_adapters()?;
+        all.retain(|a| a.hardware && a.connected);
+        all
+    } else {
+        names.into_iter().map(find_adapter).collect::<Result<_>>()?
+    };
+    let (names, lines): (Vec<String>, Vec<Line>) = adapters
+        .iter()
+        .filter_map(|a| Some((a.display_name(), Line::new(a)?)))
+        .map(|(name, line)| (name, Line { max_bytes, ..line }))
+        .unzip();
+    if lines.is_empty() {
+        bail!("no adapter with an internet connection");
+    }
+
+    let server = server::DEFAULT;
+    println!("Server: {}. Measuring {}", server.name, names.join(", "));
+    let rt = tokio::runtime::Runtime::new()?;
+    let reports = rt.block_on(async {
+        let (events, mut received) = tokio::sync::mpsc::unbounded_channel();
+        let show = tokio::spawn(async move {
+            while let Some(event) = received.recv().await {
+                if let Event::Phase(phase) = event {
+                    println!(
+                        "{}",
+                        match phase {
+                            Phase::Quiet => "Watching the idle connection...",
+                            Phase::Download => "Downloading...",
+                            Phase::Upload => "Uploading...",
+                        }
+                    );
+                }
+            }
+        });
+        let reports = netsplit_speedtest::run(&lines, plan, server, events).await;
+        let _ = show.await;
+        reports
+    });
+    rt.shutdown_timeout(Duration::ZERO);
+
+    for (name, report) in names.iter().zip(&reports) {
+        println!("\n{name}");
+        println!(
+            "  Other programs     {:>7.1} Mbps down, {:.1} Mbps up",
+            report.others.download, report.others.upload
+        );
+        print_speed("Download", &report.download);
+        print_speed("Upload", &report.upload);
+        print_latency("Idle", &report.quiet);
+        print_latency("While downloading", &report.while_downloading);
+        print_latency("While uploading", &report.while_uploading);
+        print_latency("To the router", &report.router);
+    }
+    if reports
+        .iter()
+        .any(|r| r.download.is_err() || r.upload.is_err())
+    {
+        bail!("not everything could be measured");
+    }
+    Ok(())
+}
+
+fn print_speed(what: &str, speed: &Result<Speed, Failure>) {
+    match speed {
+        Ok(s) => println!(
+            "  {what:<18} {:>7.1} Mbps, weak moments {:.1} Mbps, used {:.1} MB",
+            s.mbps,
+            s.low_mbps,
+            s.bytes as f64 / 1e6
+        ),
+        Err(e) => println!("  {what:<18} not measured: {e}"),
+    }
+}
+
+fn print_latency(what: &str, latency: &Option<Latency>) {
+    let ms = |d: Duration| d.as_secs_f64() * 1000.0;
+    match latency {
+        Some(l) => println!(
+            "  {what:<18} {:>7.1} ms, 95% under {:.1} ms, jitter {:.1} ms, lost {} of {}, outages {} (longest {:.1} s)",
+            ms(l.median),
+            ms(l.p95),
+            ms(l.jitter),
+            l.lost,
+            l.sent,
+            l.outages,
+            l.longest_outage.as_secs_f64()
+        ),
+        None => println!("  {what:<18} not measured: no answer"),
+    }
 }
 
 pub fn tun_test() -> Result<()> {

@@ -10,6 +10,7 @@ repository.workspace = true
 netsplit-common.workspace = true
 netsplit-sys.workspace = true
 netsplit-engine.workspace = true
+netsplit-speedtest.workspace = true
 anyhow.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -18,6 +18,7 @@ For the short version and the install steps, see the [README](../README.md).
 | `crates/common` | Shared types and the IPC protocol |
 | `crates/sys` | Windows APIs: adapters + SSID, processes, socket->PID tables, interface address/MTU/routes, firewall rule, privileges, policy |
 | `crates/engine` | Wintun TUN, packet parsing and rewriting, TCP NAT, UDP sessions, interface-bound sockets (`IP_UNICAST_IF`) |
+| `crates/speedtest` | Speed and stability test, several connections at the same time |
 | `crates/service` | Background service + diagnostic commands |
 | `crates/ui` | Desktop UI |
 
@@ -55,6 +56,30 @@ For the short version and the install steps, see the [README](../README.md).
 - **Rust:** C/C++ speed without garbage collector pauses, plus memory safety.
 - **Statically linked CRT** (`crt-static`): no VC++ Redistributable to install.
 
+## Speed test
+
+`crates/speedtest` runs in the calling program, not in the service, and binds every socket to
+its adapter, so the result is the same with routing on or off. All connections are measured at
+the same moment, in three parts:
+
+1. **Idle, 60 s:** a small DNS query every 100 ms to a public DNS server and a ping every
+   200 ms to the router. This shows outages and unsteady answers, and whether they come from
+   the Wi-Fi or from the internet behind it.
+2. **Download, up to 10 s:** two connections, up to six on a fast line. The first 2 s are
+   ramp-up and don't count. It ends early once the speed is steady, to save data. The queries
+   go on, which shows how slow the line gets to answer while it is busy.
+3. **Upload, up to 10 s:** the same in the other direction.
+
+Speeds count the data itself, without protocol overhead. An upload only counts once the other
+side has confirmed it, or data waiting inside Windows would look like speed. What can't be
+measured is reported as such, never as zero. Nothing is written to disk and results stay on
+the PC.
+
+The test servers are Cloudflare's. Everything that depends on them is in
+`crates/speedtest/src/server.rs`; if they stop working for us, describe another HTTP server
+there and release an update. The tests in `crates/speedtest/tests` already measure a server
+with different addresses.
+
 ## Files
 
 - Rules: `%ProgramData%\NetSplit\rules.json`, routing switch: `settings.json` next to it
@@ -71,6 +96,7 @@ because TCP is relayed through a local listener.
 netsplit-service adapters                  # adapters, SSIDs, IPs, gateways
 netsplit-service apps                      # applications using the network
 netsplit-service probe "<adapter>"         # public IP through this adapter
+netsplit-service speedtest                 # speed and stability of all connections at once
 netsplit-service doctor                    # is the system ready?
 netsplit-service tun-test                  # does Wintun work? (administrator)
 netsplit-service engine-test ["<adapter>"] # end-to-end engine test (administrator)

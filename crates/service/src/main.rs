@@ -30,6 +30,9 @@ Diagnostics:
   adapters        List network adapters with their SSIDs
   apps            List applications using the network
   probe <name>    Show the public IP via the given adapter (e.g. probe \"Wi-Fi 2\")
+  speedtest [--quick] [--max-mb N] [name...]
+                  Measure speed and stability of all connections at the same time,
+                  or only the named ones. Uses data; --max-mb limits each direction
   tun-test        Create the Wintun adapter and capture packets for 10 s (administrator)
   engine-test [name]
                   Run the engine for a few test addresses only and check TCP and
@@ -59,6 +62,7 @@ fn main() -> ExitCode {
         Some("adapters") => diag::adapters(),
         Some("apps") => diag::apps(),
         Some("probe") => diag::probe(args.get(1).map(String::as_str)),
+        Some("speedtest") => diag::speedtest(&args[1..]),
         Some("tun-test") => diag::tun_test(),
         Some("engine-test") => diag::engine_test(args.get(1).map(String::as_str)),
         Some("watch") => diag::watch(),

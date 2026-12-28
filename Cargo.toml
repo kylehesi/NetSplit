@@ -4,6 +4,7 @@ members = [
     "crates/common",
     "crates/sys",
     "crates/engine",
+    "crates/speedtest",
     "crates/service",
     "crates/ui",
 ]
@@ -19,6 +20,7 @@ repository = "https://github.com/kylehesi/NetSplit"
 netsplit-common = { path = "crates/common" }
 netsplit-sys = { path = "crates/sys" }
 netsplit-engine = { path = "crates/engine" }
+netsplit-speedtest = { path = "crates/speedtest" }
 
 anyhow = "1"
 serde = { version = "1", features = ["derive"] }
@@ -26,6 +28,8 @@ serde_json = "1"
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "net", "io-util", "sync", "time", "signal"] }
+tokio-native-tls = "0.3" # TLS from Windows itself
+socket2 = "0.6"
 windows-service = "0.8"
 wintun = "0.5"
 slint = "1.18"
@@ -46,6 +50,7 @@ features = [
     "Win32_Storage_FileSystem",
     "Win32_System_Console",
     "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_IO",
     "Win32_System_Registry",
     "Win32_System_Threading",
     "Win32_UI_HiDpi",

@@ -83,6 +83,24 @@ Check "quitting turns routing off" (-not (Routing '{"type":"pause"}'))
 Restart-Service NetSplit
 Check "it stays off after a restart" (-not (Routing '{"type":"get_status"}'))
 Check "opening the app turns it back on" (Routing '{"type":"resume"}')
+
+# With routing on, the speed test must still go straight to the adapter.
+$adapters = Get-NetAdapter -Physical | Where-Object Status -eq 'Up'
+function Received($of) { ($of | Get-NetAdapterStatistics | Measure-Object ReceivedBytes -Sum).Sum }
+$tun = Get-NetAdapter -Name 'NetSplit*' -IncludeHidden
+$direct, $routed = (Received $adapters), (Received $tun)
+$result = & "$app\netsplit-service.exe" speedtest --quick --max-mb 300 | Out-String
+$ok = $LASTEXITCODE -eq 0
+$direct, $routed = ((Received $adapters) - $direct), ((Received $tun) - $routed)
+Write-Host $result
+if ($result -match 'refused|could not find') {
+    Write-Host 'skipped  speed test: its servers are not available from here'
+} else {
+    Check "speed test with routing on" $ok
+    Write-Host "    received $direct bytes, $routed of them through the virtual adapter"
+    Check "it bypasses the virtual adapter" ($direct -gt 1MB -and $routed -lt $direct / 10)
+}
+
 $old = ServicePid
 Ask '{"type":"restart_service"}'
 $deadline = (Get-Date).AddSeconds(20)
