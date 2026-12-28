@@ -126,6 +126,12 @@ pub enum Request {
     SetRouting {
         enabled: bool,
     },
+    /// The user quit NetSplit: routing goes off until [`Request::Resume`].
+    Pause,
+    /// NetSplit was opened: routing comes back if [`Request::Pause`] turned it off.
+    Resume,
+    /// Ends the service with an error code, so that Windows starts it again.
+    RestartService,
 }
 
 /// What the service is doing right now.

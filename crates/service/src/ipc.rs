@@ -4,12 +4,13 @@ use std::ffi::c_void;
 use std::io;
 use std::ptr;
 use std::sync::Arc;
+use std::time::Duration;
 
-use anyhow::Result;
+use anyhow::{bail, Result};
 use netsplit_common::{normalize_exe, Request, Response, PIPE_NAME};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::windows::named_pipe::{NamedPipeServer, ServerOptions};
-use tokio::sync::watch;
+use tokio::sync::{watch, Notify};
 use tracing::{debug, info};
 use windows_sys::Win32::Foundation::LocalFree;
 use windows_sys::Win32::Security::Authorization::{
@@ -27,9 +28,14 @@ const PIPE_SDDL: &str = "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GRGW;;;IU)";
 /// Upper bound for one request line, so a broken client cannot exhaust the service's memory.
 const MAX_LINE: usize = 64 * 1024;
 
+/// Lets the answer to a restart request reach the client first.
+const REPLY_TIME: Duration = Duration::from_millis(200);
+
 pub struct State {
     pub rules: Arc<RuleStore>,
     pub engine: Arc<EngineControl>,
+    /// Makes [`serve`] return an error, which ends the service.
+    pub restart: Notify,
 }
 
 pub async fn serve(state: Arc<State>, mut shutdown: watch::Receiver<bool>) -> Result<()> {
@@ -40,6 +46,10 @@ pub async fn serve(state: Arc<State>, mut shutdown: watch::Receiver<bool>) -> Re
         tokio::select! {
             res = server.connect() => res?,
             _ = shutdown.changed() => return Ok(()),
+            _ = state.restart.notified() => {
+                tokio::time::sleep(REPLY_TIME).await;
+                bail!("restart requested by the user");
+            }
         }
         let client = std::mem::replace(&mut server, create_pipe(false)?);
         let state = state.clone();
@@ -108,6 +118,19 @@ async fn dispatch(req: Request, state: &State) -> Response {
         Request::SetRouting { enabled } => {
             state.engine.set_routing(enabled).await;
             Response::Status(state.engine.status().await)
+        }
+        Request::Pause => {
+            info!("NetSplit was closed, routing is paused");
+            state.engine.pause().await;
+            Response::Status(state.engine.status().await)
+        }
+        Request::Resume => {
+            state.engine.resume().await;
+            Response::Status(state.engine.status().await)
+        }
+        Request::RestartService => {
+            state.restart.notify_one();
+            Response::Ok
         }
     }
 }

@@ -72,12 +72,16 @@ fn run_service() -> Result<()> {
 
     let result = tokio::runtime::Runtime::new()
         .context("failed to start tokio")
-        .and_then(|rt| rt.block_on(crate::run_core(rx, false)));
+        .and_then(|rt| {
+            let result = rt.block_on(crate::run_core(rx, false));
+            rt.shutdown_timeout(Duration::from_secs(5)); // a plain drop could wait forever
+            result
+        });
 
     // Non-zero code on error: the SCM counts it as a crash and restarts us per the recovery settings.
     let code = if result.is_ok() { 0 } else { 1 };
+    info!("service stopped"); // before reporting it: Windows may end the process right after
     set_state(ServiceState::Stopped, ServiceControlAccept::empty(), code)?;
-    info!("service stopped");
     result
 }
 
@@ -236,16 +240,17 @@ pub fn install() -> Result<()> {
     };
     service.set_description(DESCRIPTION)?;
 
-    // Restart automatically 5 s after a crash.
-    let restart = ServiceAction {
+    // Restart automatically: right away the first time (also used by "Restart service" in
+    // the panel), then after 5 s in case the service keeps crashing.
+    let restart = |seconds| ServiceAction {
         action_type: ServiceActionType::Restart,
-        delay: Duration::from_secs(5),
+        delay: Duration::from_secs(seconds),
     };
     service.update_failure_actions(ServiceFailureActions {
         reset_period: ServiceFailureResetPeriod::After(Duration::from_secs(24 * 60 * 60)),
         reboot_msg: None,
         command: None,
-        actions: Some(vec![restart.clone(), restart.clone(), restart]),
+        actions: Some(vec![restart(1), restart(5), restart(5)]),
     })?;
     service.set_failure_actions_on_non_crash_failures(true)?;
 

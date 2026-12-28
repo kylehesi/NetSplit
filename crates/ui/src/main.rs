@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use netsplit_common::{Request, Response, Status, SETUP_ERROR_FILE};
 use netsplit_sys::shell::{self, SingleInstance};
@@ -30,6 +30,11 @@ const APP_NAME: &str = "NetSplit";
 const HIDDEN_ARG: &str = "--hidden";
 /// Used by the installer: turns on "Start with Windows" for this user and exits.
 const AUTOSTART_ARG: &str = "--start-with-windows";
+const QUIT_TIMEOUT: Duration = Duration::from_secs(10);
+/// After "Restart service": the old service may still answer this long...
+const RESTART_BEGINS: Duration = Duration::from_secs(2);
+/// ...and the new one may need this long to appear.
+const RESTART_TIMEOUT: Duration = Duration::from_secs(20);
 const POLL_VISIBLE: Duration = Duration::from_secs(2);
 const POLL_HIDDEN: Duration = Duration::from_secs(5);
 /// Width and height of `MainWindow` in main.slint.
@@ -46,6 +51,10 @@ struct Shared {
     changes: AtomicU64,
     /// Rule target behind each choice on the app rows.
     targets: Mutex<Vec<Option<String>>>,
+    /// When the user restarted the service; for a while it is normal that it doesn't answer.
+    restarted_at: Mutex<Option<Instant>>,
+    /// The user chose Quit.
+    quitting: AtomicBool,
     wake: mpsc::Sender<()>,
 }
 
@@ -55,6 +64,8 @@ enum Update {
     Status(Status),
     NeedsSetup(String),
     Offline(io::Error),
+    /// Not answering because it is being restarted.
+    Restarting,
 }
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -78,6 +89,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         all_apps: AtomicBool::new(false),
         changes: AtomicU64::new(0),
         targets: Mutex::default(),
+        restarted_at: Mutex::default(),
+        quitting: AtomicBool::new(false),
         wake,
     });
 
@@ -104,7 +117,27 @@ fn main() -> Result<(), Box<dyn Error>> {
         show_panel(&ui, &shared);
     }
     slint::run_event_loop()?;
+    if shared.quitting.load(Ordering::Relaxed) {
+        let _ = (ui.hide(), tray.hide());
+        pause_routing();
+    }
     Ok(())
+}
+
+/// Asks the service to turn routing off until NetSplit is opened again.
+fn pause_routing() {
+    let (done, wait) = mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = client::request(&Request::Pause);
+        let _ = done.send(());
+    });
+    // A service that hangs must not keep the app from closing.
+    let _ = wait.recv_timeout(QUIT_TIMEOUT);
+}
+
+fn quit(shared: &Shared) {
+    shared.quitting.store(true, Ordering::Relaxed);
+    let _ = slint::quit_event_loop();
 }
 
 fn start_with_windows(on: bool) -> io::Result<()> {
@@ -186,8 +219,17 @@ fn connect_panel(ui: &MainWindow, shared: &Arc<Shared>) {
         }
     });
 
-    ui.on_quit(|| {
-        let _ = slint::quit_event_loop();
+    let state = shared.clone();
+    ui.on_quit(move || quit(&state));
+
+    let (weak, state) = (ui.as_weak(), shared.clone());
+    ui.on_restart_service(move || {
+        let Some(ui) = weak.upgrade() else { return };
+        *state.restarted_at.lock().unwrap() = Some(Instant::now());
+        ui.set_can_restart(false);
+        ui.set_notice("Restarting the service".into());
+        ui.set_notice_is_error(false);
+        send_change(&ui, &state, Request::RestartService);
     });
 }
 
@@ -215,9 +257,8 @@ fn connect_tray(ui: &MainWindow, tray: &Tray, shared: &Arc<Shared>) {
             }
         }
     });
-    tray.on_quit(|| {
-        let _ = slint::quit_event_loop();
-    });
+    let state = shared.clone();
+    tray.on_quit(move || quit(&state));
 }
 
 /// Opens the panel where tray panels live: in the corner next to the clock.
@@ -311,7 +352,10 @@ fn poll(
     woken: &mpsc::Receiver<()>,
 ) {
     let mut builder = Builder::new();
+    let mut resumed = false;
     loop {
+        // Quitting paused routing. At sign-in the service may need a moment, so keep trying.
+        resumed = resumed || client::request(&Request::Resume).is_ok();
         let started_at = shared.changes.load(Ordering::SeqCst);
         let visible = shared.visible.load(Ordering::Relaxed);
         let update = fetch(
@@ -319,6 +363,7 @@ fn poll(
             &mut builder,
             shared.all_apps.load(Ordering::Relaxed),
         );
+        let update = while_restarting(update, *shared.restarted_at.lock().unwrap());
 
         let status = match &update {
             Update::Panel(view) => Some(view.routing),
@@ -351,6 +396,19 @@ fn poll(
             Err(RecvTimeoutError::Timeout) => {}
             Err(RecvTimeoutError::Disconnected) => return,
         }
+    }
+}
+
+/// Hides that the service is gone for a moment while it restarts.
+fn while_restarting(update: Update, restarted_at: Option<Instant>) -> Update {
+    let Some(elapsed) = restarted_at.map(|at| at.elapsed()) else {
+        return update;
+    };
+    let gone = matches!(update, Update::NeedsSetup(_) | Update::Offline(_));
+    if elapsed < RESTART_BEGINS || (gone && elapsed < RESTART_TIMEOUT) {
+        Update::Restarting
+    } else {
+        update
     }
 }
 
@@ -408,6 +466,7 @@ fn apply(ui: &MainWindow, update: Update, shared: &Shared) {
             ui.set_routing(view.routing);
             ui.set_notice(view.notice.into());
             ui.set_notice_is_error(view.notice_is_error);
+            ui.set_can_restart(view.can_restart);
             sync_model(&ui.get_connections(), view.connections);
             sync_model(&ui.get_apps(), view.apps.into_iter().map(app_row).collect());
         }
@@ -418,7 +477,9 @@ fn apply(ui: &MainWindow, update: Update, shared: &Shared) {
                 ui.set_setup_note(note.into());
             }
         }
+        Update::Restarting => {}
         Update::Offline(e) => {
+            ui.set_can_restart(false);
             ui.set_notice(format!("The service isn't answering: {e}").into());
             ui.set_notice_is_error(true);
         }

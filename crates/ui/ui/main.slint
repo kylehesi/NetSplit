@@ -228,6 +228,7 @@ export component MainWindow inherits Window {
     /// One line under the cards: an error, or something the user should know.
     in property <string> notice;
     in property <bool> notice-is-error;
+    in property <bool> can-restart;
     in property <[Connection]> connections;
     in property <[AppRow]> apps;
     in property <string> version;
@@ -239,6 +240,7 @@ export component MainWindow inherits Window {
     callback set-routing(bool);
     callback assign(string, int);
     callback set-up();
+    callback restart-service();
     callback hide-to-tray();
     callback toggle-start-with-windows(bool);
     callback view-changed();
@@ -386,6 +388,13 @@ export component MainWindow inherits Window {
                         font-size: 13px;
                         wrap: word-wrap;
                     }
+                    if root.can-restart: HorizontalLayout {
+                        alignment: start;
+                        Link {
+                            label: "Restart service";
+                            clicked => { root.restart-service(); }
+                        }
+                    }
                     padding: 10px;
                     padding-left: 16px;
                     padding-right: 16px;
@@ -469,7 +478,7 @@ export component MainWindow inherits Window {
                 Divider { }
                 SettingsRow {
                     title: "Quit";
-                    note: root.routing ? "Closes the panel and the tray icon. Routing stays on in the background." : "Closes the panel and the tray icon.";
+                    note: root.routing ? "Turns routing off and closes NetSplit. Routing comes back when you open it again." : "Closes the panel and the tray icon.";
                     Link {
                         label: "Quit";
                         clicked => { root.quit(); }

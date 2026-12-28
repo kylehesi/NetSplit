@@ -27,6 +27,8 @@ pub struct View {
     pub routing: bool,
     pub notice: String,
     pub notice_is_error: bool,
+    /// Routing couldn't start; restarting the service may help.
+    pub can_restart: bool,
     pub connections: Vec<Connection>,
     /// What each choice on an app row means: `None` = automatic, otherwise the rule target.
     pub targets: Vec<Option<String>>,
@@ -109,6 +111,7 @@ impl Builder {
             routing: s.status.routing,
             notice,
             notice_is_error,
+            can_restart: s.status.error.is_some(),
             connections,
             targets,
             apps,

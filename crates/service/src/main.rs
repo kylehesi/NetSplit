@@ -79,6 +79,9 @@ fn main() -> ExitCode {
 
 /// The service's actual work; both console mode and the Windows service run this.
 /// `force_routing` turns routing on regardless of the remembered setting.
+/// A stuck engine must not keep the service from stopping.
+const STOP_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+
 pub async fn run_core(shutdown: watch::Receiver<bool>, force_routing: bool) -> Result<()> {
     let rules = Arc::new(rules::RuleStore::load(
         rules::data_dir().join("rules.json"),
@@ -98,10 +101,16 @@ pub async fn run_core(shutdown: watch::Receiver<bool>, force_routing: bool) -> R
     let state = Arc::new(ipc::State {
         rules,
         engine: engine.clone(),
+        restart: Default::default(),
     });
     let result = ipc::serve(state, shutdown).await;
     // Routes are removed and traffic goes back to normal; the setting is kept.
-    engine.stop().await;
+    if tokio::time::timeout(STOP_TIMEOUT, engine.stop())
+        .await
+        .is_err()
+    {
+        tracing::error!("routing didn't stop in time, ending anyway");
+    }
     result
 }
 

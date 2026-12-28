@@ -78,6 +78,11 @@ impl FlowTable {
         self.reset(|e| e.app.as_deref() == Some(app))
     }
 
+    /// Tears down every flow; used when the engine stops.
+    pub fn reset_all(&self) -> usize {
+        self.reset(|_| true)
+    }
+
     fn reset(&self, matches: impl Fn(&Entry) -> bool) -> usize {
         let mut entries = self.entries.lock().unwrap();
         let ids: Vec<u64> = entries
@@ -159,5 +164,19 @@ mod tests {
         drop(guard);
         assert!(table.active().is_empty());
         assert_eq!(table.reset_interface(3), 0);
+    }
+
+    #[test]
+    fn reset_all_includes_blocked_sessions() {
+        let table = Arc::new(FlowTable::default());
+        let (_a, mut kill_a) = table.register(&via(7, "a.exe"), Proto::Tcp);
+        let blocked = Decision {
+            route: Route::Block,
+            app: None,
+        };
+        let (_b, mut kill_b) = table.register(&blocked, Proto::Udp);
+        assert_eq!(table.reset_all(), 2);
+        assert!(kill_a.try_recv().is_ok());
+        assert!(kill_b.try_recv().is_ok());
     }
 }

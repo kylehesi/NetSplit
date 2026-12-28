@@ -36,6 +36,26 @@ function Uninstall {
     Check "no longer starts with Windows" (-not (Get-ItemProperty $run).NetSplit)
 }
 
+# Sends one request to the service, the way the panel does.
+function Ask([string]$request) {
+    $pipe = New-Object IO.Pipes.NamedPipeClientStream '.', 'netsplit-service', 'InOut'
+    try {
+        $pipe.Connect(15000)
+        $writer = New-Object IO.StreamWriter $pipe
+        $writer.WriteLine($request)
+        $writer.Flush()
+        $answer = (New-Object IO.StreamReader $pipe).ReadLine() | ConvertFrom-Json
+        if ($answer.type -eq 'error') { throw "The service answered: $($answer.data)" }
+        $answer.data
+    } finally { $pipe.Dispose() }
+}
+function Routing([string]$request) {
+    $status = Ask $request
+    if ($status.error) { Write-Host "    $($status.error)" }
+    $status.routing
+}
+function ServicePid { (Get-CimInstance Win32_Service -Filter "Name='NetSplit'").ProcessId }
+
 Check "NetSplit isn't installed yet" (-not (Test-Path $app))
 $before = Policy
 
@@ -51,6 +71,26 @@ Check "simultaneous connections allowed" ((Policy) -eq 0)
 # Real traffic through the virtual adapter, on a few test addresses only.
 & "$app\netsplit-service.exe" engine-test
 Check "routing engine test" ($LASTEXITCODE -eq 0)
+
+# The whole PC's traffic through the service. Turning it off and on again must work while
+# apps have connections open.
+$on, $off = '{"type":"set_routing","enabled":true}', '{"type":"set_routing","enabled":false}'
+Check "routing turns on" (Routing $on)
+$open = 1..5 | ForEach-Object { New-Object Net.Sockets.TcpClient '1.1.1.1', 443 }
+Check "routing turns off" (-not (Routing $off))
+Check "routing turns on again with connections open" (Routing $on)
+Check "quitting turns routing off" (-not (Routing '{"type":"pause"}'))
+Restart-Service NetSplit
+Check "it stays off after a restart" (-not (Routing '{"type":"get_status"}'))
+Check "opening the app turns it back on" (Routing '{"type":"resume"}')
+$old = ServicePid
+Ask '{"type":"restart_service"}'
+$deadline = (Get-Date).AddSeconds(20)
+while ((ServicePid) -in 0, $old -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 250 }
+Check "the panel can restart the service" ((ServicePid) -notin 0, $old)
+Check "routing is back after that" (Routing '{"type":"get_status"}')
+Check "routing turns off at the end" (-not (Routing $off))
+$open | ForEach-Object { $_.Dispose() }
 
 # Updating must replace files that are in use and keep the user's data.
 $panel = Start-Process "$app\netsplit.exe" -ArgumentList '--hidden' -PassThru

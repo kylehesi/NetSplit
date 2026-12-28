@@ -180,7 +180,8 @@ pub fn engine_test(adapter: Option<&str>) -> Result<()> {
             crate::rules::data_dir().join("rules.json"),
         )?);
         let policy = Arc::new(crate::policy::RulePolicy::new(rules, force.map(|a| a.if_index)));
-        let engine = Engine::start(EngineConfig { wintun_dll: dll, routes }, policy.clone()).await?;
+        let config = || EngineConfig { wintun_dll: dll.clone(), routes: routes.clone() };
+        let engine = Engine::start(config(), policy.clone()).await?;
         policy.set_tun_if_index(engine.if_index());
         println!("Engine running; only {} routed to the TUN.\n", targets.join(", "));
 
@@ -237,8 +238,27 @@ pub fn engine_test(adapter: Option<&str>) -> Result<()> {
             Err(e) => println!("[ !! ] Failover: {e:#}"),
         }
 
-        drop(engine);
-        if tcp.is_err() || udp.is_err() || !v6_ok || failover.is_err() {
+        // Off and on again while an app still has a connection open.
+        let mut open = keep_alive_connection(ipify).await?;
+        engine.stop().await;
+        let mut buf = [0u8; 1];
+        let closed = tokio::time::timeout(Duration::from_secs(5), open.read(&mut buf)).await.is_ok();
+        if closed {
+            println!("[ OK ] Off: the open connection was closed, so the app can reconnect");
+        } else {
+            println!("[ !! ] Off: the open connection still hangs after 5 s");
+        }
+        let again = Engine::start(config(), policy.clone()).await;
+        match &again {
+            Ok(_) => println!("[ OK ] On again: the engine restarted"),
+            Err(e) => println!("[ !! ] On again: {e:#}"),
+        }
+        let restarted = again.is_ok();
+        if let Ok(engine) = again {
+            engine.stop().await;
+        }
+
+        if tcp.is_err() || udp.is_err() || !v6_ok || failover.is_err() || !closed || !restarted {
             bail!("engine test failed");
         }
         println!("\nEngine test passed; routes removed.");
@@ -247,10 +267,8 @@ pub fn engine_test(adapter: Option<&str>) -> Result<()> {
 }
 
 /// Opens a connection through the TUN and makes sure data is flowing (a full HTTP
-/// round trip on a keep-alive connection), then does what the network monitor
-/// does when an adapter drops: resets every flow on that adapter. The app side
-/// must see a connection reset (RST) right away, not a hang or a clean close.
-async fn failover_reset(ip: Ipv4Addr, flows: Arc<FlowTable>) -> Result<u128> {
+/// round trip); the server keeps it open.
+async fn keep_alive_connection(ip: Ipv4Addr) -> Result<tokio::net::TcpStream> {
     let mut stream = tokio::net::TcpStream::connect((ip, 80))
         .await
         .context("connect failed")?;
@@ -258,13 +276,18 @@ async fn failover_reset(ip: Ipv4Addr, flows: Arc<FlowTable>) -> Result<u128> {
         .write_all(b"GET / HTTP/1.1\r\nHost: api.ipify.org\r\nConnection: keep-alive\r\n\r\n")
         .await?;
     let mut response = [0u8; 4096];
-    let n = stream
-        .read(&mut response)
-        .await
-        .context("no response before the reset")?;
+    let n = stream.read(&mut response).await.context("no response")?;
     if !response[..n].starts_with(b"HTTP/1.1 200") {
-        bail!("unexpected response before the reset");
+        bail!("unexpected response");
     }
+    Ok(stream)
+}
+
+/// Does what the network monitor does when an adapter drops: resets every flow on
+/// that adapter. The app side must see a connection reset (RST) right away, not a
+/// hang or a clean close.
+async fn failover_reset(ip: Ipv4Addr, flows: Arc<FlowTable>) -> Result<u128> {
+    let mut stream = keep_alive_connection(ip).await?;
     let if_index = flows
         .active()
         .into_iter()

@@ -6,7 +6,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
+use anyhow::{anyhow, Context, Result};
 
 pub const ADAPTER_NAME: &str = "NetSplit TUN";
 const TUNNEL_TYPE: &str = "NetSplit";
@@ -27,11 +27,12 @@ impl Tun {
             Err(_) => wintun::Adapter::create(&wintun, ADAPTER_NAME, TUNNEL_TYPE, None)
                 .context("failed to create Wintun adapter (run as administrator)")?,
         };
-        let session = Arc::new(
-            adapter
-                .start_session(wintun::MAX_RING_CAPACITY)
-                .context("failed to start Wintun session")?,
-        );
+        let session = adapter
+            .start_session(wintun::MAX_RING_CAPACITY)
+            // The crate drops the reason, but Windows still has it.
+            .map_err(|e| anyhow!("{e}: {}", std::io::Error::last_os_error()))
+            .context("failed to start Wintun session")?;
+        let session = Arc::new(session);
         Ok(Self { adapter, session })
     }
 
@@ -41,6 +42,12 @@ impl Tun {
 
     pub fn session(&self) -> Arc<wintun::Session> {
         self.session.clone()
+    }
+
+    /// Does anything besides this `Tun` still use the session? The adapter only takes one
+    /// session at a time, so a leftover one makes the next [`Tun::open`] fail.
+    pub fn in_use(&self) -> bool {
+        Arc::strong_count(&self.session) > 1
     }
 
     /// Unblocks pending `receive_blocking` calls.

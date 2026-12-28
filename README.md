@@ -44,7 +44,8 @@ Turn on the switch at the top, then choose for each app:
 | **Off** | Gets no internet at all |
 
 Closing or minimizing the panel leaves it in the tray, behind the `^` arrow. If a connection drops,
-its apps move to the one that still works. Turn the switch off and Windows is back in charge, as if
+its apps move to the one that still works. **Quit** turns routing off too, until you open NetSplit
+again. Turn the switch off and Windows is back in charge, as if
 NetSplit weren't there.
 
 ## Good to know

@@ -12,6 +12,7 @@ use anyhow::{Context, Result};
 use netsplit_sys::netcfg::{self, IpPrefix, RouteGuard};
 use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::sync::mpsc::{self, error::TrySendError};
+use tokio::task::JoinSet;
 use tracing::{debug, info, warn};
 
 use crate::bind;
@@ -71,7 +72,13 @@ pub struct EngineConfig {
     pub routes: Vec<IpPrefix>,
 }
 
-/// The running engine. On drop it removes the routes and closes the TUN.
+/// How long stopping waits for connections to let go of the TUN.
+const STOP_TIMEOUT: Duration = Duration::from_secs(3);
+/// Time for the resets of closed connections to reach the apps.
+const RESET_GRACE: Duration = Duration::from_millis(100);
+
+/// The running engine. End it with [`Engine::stop`]; a plain drop removes the routes and
+/// closes the TUN too, but can't wait for open connections to let go of it.
 pub struct Engine {
     routes: Option<RouteGuard>,
     tasks: Vec<tokio::task::JoinHandle<()>>,
@@ -137,6 +144,34 @@ impl Engine {
     /// Index of the TUN interface (to exclude it when picking the default adapter).
     pub fn if_index(&self) -> u32 {
         self.if_index
+    }
+
+    /// Stops routing, closes every connection and waits until the TUN is free, so that the
+    /// engine can be started again right away.
+    pub async fn stop(mut self) {
+        // Routes first: traffic immediately falls back to the regular adapters.
+        drop(self.routes.take());
+        // The reader is still running, so apps get a reset and reconnect without delay.
+        let reset = self.flows.reset_all();
+        tokio::time::sleep(RESET_GRACE).await;
+        for task in self.tasks.drain(..) {
+            task.abort();
+            let _ = task.await; // dropping the task aborts the connections it started
+        }
+        self.tun.shutdown();
+        if let Some(reader) = self.reader.take() {
+            let _ = tokio::task::spawn_blocking(move || reader.join()).await;
+        }
+        let deadline = tokio::time::Instant::now() + STOP_TIMEOUT;
+        while self.tun.in_use() && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        if self.tun.in_use() {
+            warn!("the TUN is still in use, turning routing on again may fail");
+        }
+        info!(reset, "connections closed");
+        // Closing the adapter blocks.
+        let _ = tokio::task::spawn_blocking(move || drop(self)).await;
     }
 
     /// Active flows by outbound interface; used to tear them down when an adapter drops.
@@ -318,7 +353,10 @@ async fn decide(policy: &Arc<dyn Policy>, flow: Flow) -> Decision {
 }
 
 async fn tcp_accept_loop(shared: Arc<Shared>, policy: Arc<dyn Policy>, listener: TcpListener) {
+    // Owns the connections: they hold the TUN session, so they must not outlive the engine.
+    let mut connections = JoinSet::new();
     loop {
+        while connections.try_join_next().is_some() {}
         let (stream, peer) = match listener.accept().await {
             Ok(v) => v,
             Err(e) => {
@@ -335,7 +373,7 @@ async fn tcp_accept_loop(shared: Arc<Shared>, policy: Arc<dyn Policy>, listener:
             continue;
         };
         let (shared, policy) = (shared.clone(), policy.clone());
-        tokio::spawn(async move {
+        connections.spawn(async move {
             relay_tcp(&policy, &shared.flows, stream, entry).await;
             tokio::time::sleep(NAT_LINGER).await;
             shared.nat.remove(peer.port());
@@ -414,7 +452,10 @@ async fn udp_dispatch(
     mut rx: mpsc::Receiver<UdpDatagram>,
 ) {
     let mut sessions: HashMap<u16, mpsc::Sender<UdpDatagram>> = HashMap::new();
+    // Owns the session tasks, like the connections in `tcp_accept_loop`.
+    let mut tasks = JoinSet::new();
     while let Some(datagram) = rx.recv().await {
+        while tasks.try_join_next().is_some() {}
         let port = datagram.app_port;
         let datagram = match sessions.get(&port) {
             Some(tx) => match tx.try_send(datagram) {
@@ -429,7 +470,7 @@ async fn udp_dispatch(
             sessions.retain(|_, tx| !tx.is_closed());
         }
         sessions.insert(port, tx);
-        tokio::spawn(udp_session(
+        tasks.spawn(udp_session(
             shared.clone(),
             policy.clone(),
             port,
