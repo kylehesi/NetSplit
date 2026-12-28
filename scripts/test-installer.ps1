@@ -133,3 +133,4 @@ Install
 Check "updating the released version adds the desktop shortcut" (Test-Path $desktop)
 Uninstall
 Write-Host "`nInstall, update and uninstall all work."
+exit 0 # not the exit code of the last program, which may be the speed test's
