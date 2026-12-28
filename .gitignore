@@ -2,3 +2,4 @@
 *.log
 wintun.dll
 /third_party/
+/NetSplit-Setup*

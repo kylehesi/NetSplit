@@ -299,7 +299,7 @@ fn online(a: &AdapterInfo) -> bool {
     a.connected && a.ipv4_gateway().is_some() && !a.ipv4.is_empty()
 }
 
-fn kind_label(a: &AdapterInfo) -> &'static str {
+pub fn kind_label(a: &AdapterInfo) -> &'static str {
     // Tethered phones show up as Ethernet adapters: Android as RNDIS, iPhones as Apple.
     let phone = ["NDIS", "Apple Mobile"];
     match a.kind {
@@ -324,7 +324,7 @@ fn tint(index: usize) -> Color {
     Color::from_argb_encoded(0xff00_0000 | TINTS[index % TINTS.len()])
 }
 
-fn format_mbps(mbps: f64) -> String {
+pub fn format_mbps(mbps: f64) -> String {
     if mbps < 0.05 {
         "0 Mbps".into()
     } else if mbps < 100.0 {

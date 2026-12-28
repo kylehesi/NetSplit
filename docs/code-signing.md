@@ -24,11 +24,12 @@ Changes from anyone else come in as pull requests and are reviewed before they a
 
 This program will not transfer any information to other networked systems unless specifically
 requested by the user or the person installing or operating it. NetSplit passes on the traffic of
-your apps, but doesn't record, inspect or send it anywhere else. The only commands that contact a
-server on their own are these, which you have to run yourself: `probe` and `engine-test` ask
-`api.ipify.org` for your public IP address, and `speedtest` exchanges meaningless data with
-`speed.cloudflare.com` and sends small queries to a public DNS server (1.1.1.1, 8.8.8.8 or
-9.9.9.9). As with any website, those servers see your IP address. The results stay on your PC.
+your apps, but doesn't record, inspect or send it anywhere else. It contacts a server on its own
+only when you start one of these: the speed test, in the panel or with the `speedtest` command,
+exchanges meaningless data with `speed.cloudflare.com` and sends small queries to a public DNS server
+(1.1.1.1, 8.8.8.8 or 9.9.9.9), and the commands `probe` and `engine-test` ask `api.ipify.org` for
+your public IP address. As with any website, those servers see your IP address. The results of the
+speed test stay on your PC.
 
 ## Reporting a problem
 

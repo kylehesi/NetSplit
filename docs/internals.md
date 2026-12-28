@@ -58,9 +58,9 @@ For the short version and the install steps, see the [README](../README.md).
 
 ## Speed test
 
-`crates/speedtest` runs in the calling program, not in the service, and binds every socket to
-its adapter, so the result is the same with routing on or off. All connections are measured at
-the same moment, in three parts:
+`crates/speedtest` runs in the calling program (the panel, or the `speedtest` command), not in the
+service, and binds every socket to its adapter, so the result is the same with routing on or off.
+All connections are measured at the same moment, in three parts:
 
 1. **Idle, 60 s:** a small DNS query every 100 ms to a public DNS server and a ping every
    200 ms to the router. This shows outages and unsteady answers, and whether they come from
@@ -113,7 +113,8 @@ Every push and pull request checks formatting, clippy and the tests, builds the 
 (`installer/netsplit.iss`) and then uses it on the build machine: install, engine test with real
 traffic, update over a running copy, uninstall, and a check that nothing is left behind
 (`scripts/test-installer.ps1`). A tag such as `v0.4.0` also publishes the installer; the tag has to
-match the version in `Cargo.toml`.
+match the version in `Cargo.toml`. After a release, `scripts/get-setup.ps1` puts its setup into the
+project folder.
 
 ## What setup changes on the PC
 

@@ -19,7 +19,28 @@ export struct AppRow {
     running: bool,
 }
 
+/// One connection on the speed test page. Empty texts mean "not known yet".
+export struct TestColumn {
+    name: string,
+    tint: color,
+    download: string,
+    upload: string,
+    // SVG path commands in pixels, for the line and the area below it
+    download-line: string,
+    download-area: string,
+    upload-line: string,
+    upload-area: string,
+    idle: string,
+    downloading: string,
+    uploading: string,
+    router-label: string,
+    router: string,
+    breaks: string,
+}
+
 export enum Screen { loading, setup, main }
+
+export enum TestState { ready, running, done }
 
 global Theme {
     out property <color> panel: #262726;
@@ -40,7 +61,10 @@ component Clickable {
     in property <bool> checkable;
     in property <bool> checked;
     in property <length> radius: 4px;
+    /// Outline while focused with the keyboard.
+    in property <bool> focus-frame: true;
     out property <bool> hovered: touch.has-hover;
+    out property <bool> focused: focus.has-focus;
     callback clicked;
 
     accessible-role: button;
@@ -64,7 +88,7 @@ component Clickable {
         }
     }
     @children
-    if focus.has-focus: Rectangle {
+    if focus.has-focus && root.focus-frame: Rectangle {
         border-width: 2px;
         border-color: Theme.text;
         border-radius: root.radius;
@@ -99,6 +123,78 @@ component Switch inherits Clickable {
             background: root.checked ? #14212e : Theme.text;
             animate x { duration: 120ms; easing: ease-out; }
         }
+    }
+}
+
+/// The speed test's logo: a gauge whose needle swings over when it lights up.
+component Gauge {
+    in property <bool> lit;
+    in property <duration> time: 1s;
+    property <color> ink: root.lit ? Theme.link : Theme.soft;
+    property <angle> needle: root.lit ? 55deg : -65deg;
+    animate ink, needle { duration: root.time; easing: cubic-bezier(0.45, 0, 0.35, 1); }
+
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        commands: "M 4.5 18.5 A 9 9 0 1 1 19.5 18.5";
+        stroke: root.ink;
+        stroke-width: root.width / 12;
+        stroke-line-cap: round;
+    }
+    Path {
+        width: 100%;
+        height: 100%;
+        viewbox-width: 24;
+        viewbox-height: 24;
+        stroke: root.ink;
+        stroke-width: root.width / 12;
+        stroke-line-cap: round;
+        MoveTo { x: 12; y: 13.5; }
+        LineTo {
+            x: 12 + 5.3 * sin(root.needle);
+            y: 13.5 - 5.3 * cos(root.needle);
+        }
+    }
+    Rectangle {
+        x: root.width / 2 - self.width / 2;
+        y: root.height * 13.5 / 24 - self.height / 2;
+        width: root.width * 3.4 / 24;
+        height: self.width;
+        border-radius: self.width / 2;
+        background: root.ink;
+    }
+}
+
+/// Only the logo; its name shows up below while the mouse is on it.
+component SpeedtestButton inherits Clickable {
+    /// Draws attention to itself, for people who don't know the button yet.
+    in property <bool> reminding;
+    /// While reminding: lit or not.
+    in property <bool> pulse;
+    out property <bool> pointed: root.hovered || root.focused;
+    label: "Speedtest";
+    focus-frame: false;
+    width: 64px;
+    height: 46px;
+
+    Gauge {
+        x: (root.width - self.width) / 2;
+        y: 15px - self.height / 2;
+        width: root.pulse && !root.pointed ? 28px : 24px;
+        height: self.width;
+        lit: root.pointed || root.pulse;
+        time: root.reminding && !root.pointed ? 1.6s : 1s;
+        animate width { duration: 1.6s; easing: cubic-bezier(0.45, 0, 0.35, 1); }
+    }
+    Text {
+        y: root.pointed ? 30px : 27px;
+        text: root.label;
+        font-size: 12px;
+        opacity: root.pointed ? 1 : 0;
+        animate y, opacity { duration: 1s; easing: cubic-bezier(0.45, 0, 0.35, 1); }
     }
 }
 
@@ -155,22 +251,31 @@ component Segment inherits Clickable {
 
 component Card {
     in property <Connection> connection;
+    /// Room to leave at the right of the name and of the speed.
+    in property <length> name-inset;
+    in property <length> speed-inset;
     VerticalLayout {
         width: root.width;
         padding: 12px;
         padding-left: 16px;
         spacing: 1px;
-        Text {
-            text: root.connection.name;
-            color: root.connection.available ? root.connection.tint : Theme.off;
-            font-weight: 600;
-            overflow: elide;
+        HorizontalLayout {
+            padding-right: root.name-inset;
+            Text {
+                text: root.connection.name;
+                color: root.connection.available ? root.connection.tint : Theme.off;
+                font-weight: 600;
+                overflow: elide;
+            }
         }
-        Text {
-            text: root.connection.speed;
-            font-size: 20px;
-            font-weight: 600;
-            overflow: elide;
+        HorizontalLayout {
+            padding-right: root.speed-inset;
+            Text {
+                text: root.connection.speed;
+                font-size: 20px;
+                font-weight: 600;
+                overflow: elide;
+            }
         }
         Text {
             text: root.connection.detail;
@@ -212,6 +317,106 @@ component SettingsRow inherits HorizontalLayout {
     }
 }
 
+/// Speed over time, with its scale at the right.
+component Chart {
+    in property <string> title;
+    in property <string> value;
+    in property <string> line;
+    in property <string> area;
+    in property <string> scale;
+    in property <color> tint;
+    in property <length> chart-width;
+    in property <length> chart-height;
+    height: 22px + root.chart-height;
+
+    accessible-role: text;
+    accessible-label: root.title + ": " + root.value;
+
+    HorizontalLayout {
+        y: 0px;
+        height: 19px;
+        spacing: 6px;
+        alignment: start;
+        Text {
+            text: root.title;
+            color: Theme.soft;
+            font-size: 13px;
+            vertical-alignment: center;
+        }
+        Text {
+            text: root.value;
+            font-weight: 600;
+            vertical-alignment: center;
+        }
+    }
+    Rectangle {
+        x: 0px;
+        y: 22px;
+        width: root.chart-width;
+        height: root.chart-height;
+        Rectangle {
+            y: 0px;
+            height: 1px;
+            background: Theme.hover;
+        }
+        Rectangle {
+            y: parent.height - 1px;
+            height: 1px;
+            background: Theme.line;
+        }
+        if root.area != "": Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: root.chart-width / 1px;
+            viewbox-height: root.chart-height / 1px;
+            commands: root.area;
+            fill: root.tint.with-alpha(0.14);
+        }
+        if root.line != "": Path {
+            width: 100%;
+            height: 100%;
+            viewbox-width: root.chart-width / 1px;
+            viewbox-height: root.chart-height / 1px;
+            commands: root.line;
+            stroke: root.tint;
+            stroke-width: 2px;
+            stroke-line-cap: round;
+        }
+    }
+    Text {
+        x: root.width - self.width;
+        y: 15px;
+        text: root.scale;
+        color: Theme.soft;
+        font-size: 11px;
+    }
+    Text {
+        x: root.width - self.width;
+        y: root.height - 9px;
+        text: "0";
+        color: Theme.soft;
+        font-size: 11px;
+    }
+}
+
+component TestRow inherits HorizontalLayout {
+    in property <string> title;
+    in property <string> value;
+    height: 20px;
+    spacing: 4px;
+    Text {
+        text: root.title;
+        color: Theme.soft;
+        font-size: 12px;
+        horizontal-stretch: 1;
+        overflow: elide;
+    }
+    Text {
+        text: root.value;
+        font-size: 12px;
+    }
+}
+
 export component MainWindow inherits Window {
     title: "NetSplit";
     icon: @image-url("app.png");
@@ -235,6 +440,17 @@ export component MainWindow inherits Window {
     in property <string> setup-note;
     in-out property <bool> all-apps;
     in-out property <bool> settings-open;
+    in-out property <bool> test-open;
+    in property <TestState> test-state;
+    in property <[TestColumn]> test-columns;
+    /// What the test is doing, or how much data it used.
+    in property <string> test-status;
+    in property <string> test-notice;
+    in property <string> test-data-note;
+    in property <string> test-download-scale;
+    in property <string> test-upload-scale;
+    in property <length> test-chart-width;
+    in property <length> test-chart-height;
     in-out property <bool> start-with-windows;
 
     callback set-routing(bool);
@@ -244,7 +460,27 @@ export component MainWindow inherits Window {
     callback hide-to-tray();
     callback toggle-start-with-windows(bool);
     callback view-changed();
+    callback open-test();
+    callback start-test();
+    callback stop-test();
     callback quit();
+
+    // The speed test's button reminds of itself: tenths of a second since it began. It counts
+    // from below zero, so the button is on screen before it lights up.
+    property <int> reminder;
+    property <bool> reminding;
+    public function remind-of-test() {
+        root.reminder = -10;
+        root.reminding = true;
+    }
+    Timer {
+        interval: 100ms;
+        running: root.reminding;
+        triggered => {
+            root.reminder += 1;
+            root.reminding = root.reminder < 3 * 47;
+        }
+    }
 
     // Win+Down and friends: minimizing goes to the tray too.
     changed minimized => {
@@ -362,22 +598,37 @@ export component MainWindow inherits Window {
                 }
             }
 
-            if root.screen == Screen.main && !root.settings-open: VerticalLayout {
+            if root.screen == Screen.main && !root.settings-open && !root.test-open: VerticalLayout {
                 vertical-stretch: 1;
-                if root.connections.length > 0: HorizontalLayout {
-                    for connection[i] in root.connections: Rectangle {
-                        horizontal-stretch: 1;
-                        preferred-width: 0px;
-                        min-width: 0px;
-                        Card {
-                            width: parent.width;
-                            connection: connection;
+                if root.connections.length > 0: cards := Rectangle {
+                    property <int> last: root.connections.length - 1;
+
+                    HorizontalLayout {
+                        for connection[i] in root.connections: Rectangle {
+                            horizontal-stretch: 1;
+                            preferred-width: 0px;
+                            min-width: 0px;
+                            Card {
+                                width: parent.width;
+                                connection: connection;
+                                name-inset: i == cards.last ? 36px : 0px;
+                                // Narrow cards have no room for the speed and the button's name.
+                                speed-inset: i == cards.last && i > 1 && test-button.pointed ? 54px : 0px;
+                            }
+                            if i > 0: Rectangle {
+                                x: 0px;
+                                width: 1px;
+                                background: Theme.line;
+                            }
                         }
-                        if i > 0: Rectangle {
-                            x: 0px;
-                            width: 1px;
-                            background: Theme.line;
-                        }
+                    }
+                    test-button := SpeedtestButton {
+                        reminding: root.reminding;
+                        // Lights up for 1.6 s, goes out just as slowly, waits 1.5 s; three times.
+                        pulse: root.reminding && root.reminder >= 0 && mod(root.reminder, 47) < 16;
+                        x: parent.width - self.width;
+                        y: 5px;
+                        clicked => { root.open-test(); }
                     }
                 }
                 if root.connections.length > 0: Divider { }
@@ -463,9 +714,29 @@ export component MainWindow inherits Window {
                 }
             }
 
-            if root.screen == Screen.main && root.settings-open: VerticalLayout {
+            if root.screen == Screen.main && root.settings-open && !root.test-open: VerticalLayout {
                 vertical-stretch: 1;
                 alignment: start;
+                HorizontalLayout {
+                    padding-left: 16px;
+                    VerticalLayout {
+                        alignment: center;
+                        Gauge {
+                            width: 24px;
+                            height: 24px;
+                            lit: open-test-link.hovered || open-test-link.focused;
+                        }
+                    }
+                    SettingsRow {
+                        title: "Speedtest";
+                        note: "Measures speed, delay and breaks of all your connections at the same time.";
+                        open-test-link := Link {
+                            label: "Open";
+                            clicked => { root.open-test(); }
+                        }
+                    }
+                }
+                Divider { }
                 SettingsRow {
                     title: "Start with Windows";
                     note: "Opens in the tray when you sign in.";
@@ -496,6 +767,134 @@ export component MainWindow inherits Window {
                 }
             }
 
+            if root.screen == Screen.main && root.test-open && root.test-state == TestState.ready: VerticalLayout {
+                vertical-stretch: 1;
+                alignment: center;
+                padding: 28px;
+                spacing: 10px;
+                HorizontalLayout {
+                    alignment: start;
+                    Gauge {
+                        width: 36px;
+                        height: 36px;
+                        lit: true;
+                    }
+                }
+                Text {
+                    text: "Speedtest";
+                    font-size: 20px;
+                    font-weight: 600;
+                }
+                Text {
+                    text: "Measures all your connections at the same time. It watches them for a minute to catch breaks, then downloads and uploads as fast as it can.";
+                    color: Theme.soft;
+                    wrap: word-wrap;
+                }
+                Text {
+                    text: root.test-data-note;
+                    color: Theme.soft;
+                    wrap: word-wrap;
+                }
+                if root.test-notice != "": Text {
+                    text: root.test-notice;
+                    color: Theme.warning;
+                    wrap: word-wrap;
+                }
+                Rectangle { height: 4px; }
+                PrimaryButton {
+                    label: "Start";
+                    clicked => { root.start-test(); }
+                }
+            }
+
+            if root.screen == Screen.main && root.test-open && root.test-state != TestState.ready: VerticalLayout {
+                vertical-stretch: 1;
+                HorizontalLayout {
+                    height: 40px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    Text {
+                        text: "Speedtest";
+                        font-weight: 600;
+                        vertical-alignment: center;
+                        horizontal-stretch: 1;
+                    }
+                    Text {
+                        text: root.test-status;
+                        color: Theme.soft;
+                        font-size: 13px;
+                        vertical-alignment: center;
+                    }
+                }
+                Divider { }
+                HorizontalLayout {
+                    vertical-stretch: 1;
+                    for column[i] in root.test-columns: Rectangle {
+                        horizontal-stretch: 1;
+                        preferred-width: 0px;
+                        min-width: 0px;
+                        VerticalLayout {
+                            width: parent.width;
+                            alignment: start;
+                            padding: 12px;
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 8px;
+                            Text {
+                                text: column.name;
+                                color: column.tint;
+                                font-weight: 600;
+                                overflow: elide;
+                            }
+                            Chart {
+                                title: "Download";
+                                value: column.download;
+                                line: column.download-line;
+                                area: column.download-area;
+                                scale: root.test-download-scale;
+                                tint: column.tint;
+                                chart-width: root.test-chart-width;
+                                chart-height: root.test-chart-height;
+                            }
+                            Chart {
+                                title: "Upload";
+                                value: column.upload;
+                                line: column.upload-line;
+                                area: column.upload-area;
+                                scale: root.test-upload-scale;
+                                tint: column.tint;
+                                chart-width: root.test-chart-width;
+                                chart-height: root.test-chart-height;
+                            }
+                            VerticalLayout {
+                                TestRow { title: "Delay, idle"; value: column.idle; }
+                                TestRow { title: "Downloading"; value: column.downloading; }
+                                TestRow { title: "Uploading"; value: column.uploading; }
+                                TestRow { title: column.router-label; value: column.router; }
+                                TestRow { title: "Breaks, 1 min"; value: column.breaks; }
+                            }
+                        }
+                        if i > 0: Rectangle {
+                            x: 0px;
+                            width: 1px;
+                            background: Theme.line;
+                        }
+                    }
+                }
+                if root.test-notice != "": Divider { }
+                if root.test-notice != "": VerticalLayout {
+                    padding: 8px;
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    Text {
+                        text: root.test-notice;
+                        color: Theme.warning;
+                        font-size: 13px;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+
             if root.screen == Screen.main: Divider { }
             if root.screen == Screen.main: HorizontalLayout {
                 height: 46px;
@@ -504,9 +903,11 @@ export component MainWindow inherits Window {
                 VerticalLayout {
                     alignment: center;
                     Link {
-                        label: root.settings-open ? "Back" : root.all-apps ? "Fewer apps" : "All apps";
+                        label: root.settings-open || root.test-open ? "Back" : root.all-apps ? "Fewer apps" : "All apps";
                         clicked => {
-                            if (root.settings-open) {
+                            if (root.test-open) {
+                                root.test-open = false;
+                            } else if (root.settings-open) {
                                 root.settings-open = false;
                             } else {
                                 root.all-apps = !root.all-apps;
@@ -516,7 +917,20 @@ export component MainWindow inherits Window {
                     }
                 }
                 Rectangle { horizontal-stretch: 1; }
-                if !root.settings-open: VerticalLayout {
+                if root.test-open && root.test-state != TestState.ready: VerticalLayout {
+                    alignment: center;
+                    Link {
+                        label: root.test-state == TestState.running ? "Stop" : "Test again";
+                        clicked => {
+                            if (root.test-state == TestState.running) {
+                                root.stop-test();
+                            } else {
+                                root.start-test();
+                            }
+                        }
+                    }
+                }
+                if !root.settings-open && !root.test-open: VerticalLayout {
                     alignment: center;
                     Link {
                         label: "Settings";

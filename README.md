@@ -48,6 +48,10 @@ its apps move to the one that still works. **Quit** turns routing off too, until
 again. Turn the switch off and Windows is back in charge, as if
 NetSplit weren't there.
 
+The gauge in the corner of the connection cards opens **Speedtest**. It measures all your connections
+at the same time: speed, how slow they get while they are busy, and whether they break off for a
+moment. It takes about a minute and a half and only runs when you start it.
+
 ## Good to know
 
 - It doesn't add two connections together to make one download faster. Each app uses one of them.
@@ -55,7 +59,7 @@ NetSplit weren't there.
 - Traffic goes over IPv4 only. Apps that try IPv6 first fall back to IPv4 on their own.
 - Rules go by file name, so two programs that are both called `launcher.exe` share a rule.
 - There is no server, account or VPN. Traffic goes straight from your PC to the connection you
-  picked.
+  picked. Only the speed test uses servers, run by Cloudflare, and its results stay on your PC.
 
 ## How it works
 

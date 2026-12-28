@@ -5,6 +5,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod client;
+mod speedtest;
 mod view;
 
 use std::cell::RefCell;
@@ -55,6 +56,8 @@ struct Shared {
     restarted_at: Mutex<Option<Instant>>,
     /// The user chose Quit.
     quitting: AtomicBool,
+    /// Dropping it stops the running speed test.
+    speedtest: Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     wake: mpsc::Sender<()>,
 }
 
@@ -91,10 +94,12 @@ fn main() -> Result<(), Box<dyn Error>> {
         targets: Mutex::default(),
         restarted_at: Mutex::default(),
         quitting: AtomicBool::new(false),
+        speedtest: Mutex::default(),
         wake,
     });
 
     connect_panel(&ui, &shared);
+    speedtest::connect(&ui, &shared);
     connect_tray(&ui, &tray, &shared);
 
     let (weak, state) = (ui.as_weak(), shared.clone());
@@ -287,6 +292,10 @@ fn place_in_corner(ui: &MainWindow) {
 fn hide_panel(ui: &MainWindow, shared: &Shared) {
     shared.visible.store(false, Ordering::Relaxed);
     ui.set_settings_open(false);
+    // A test goes on while the panel is hidden.
+    if ui.get_test_state() != TestState::Running {
+        ui.set_test_open(false);
+    }
     let _ = ui.hide();
 }
 
@@ -467,7 +476,14 @@ fn apply(ui: &MainWindow, update: Update, shared: &Shared) {
             ui.set_notice(view.notice.into());
             ui.set_notice_is_error(view.notice_is_error);
             ui.set_can_restart(view.can_restart);
+            let online = |model: &ModelRc<Connection>| model.iter().filter(|c| c.available).count();
+            let before = online(&ui.get_connections());
             sync_model(&ui.get_connections(), view.connections);
+            let now = online(&ui.get_connections());
+            // When the app has just started, and when there is something to compare.
+            if now > before && (before == 0 || now == 2) {
+                ui.invoke_remind_of_test();
+            }
             sync_model(&ui.get_apps(), view.apps.into_iter().map(app_row).collect());
         }
         Update::Status(status) => ui.set_routing(status.routing),
