@@ -148,7 +148,11 @@ fn assert_close(what: &str, measured: f64, expected: f64) {
 
 #[tokio::test(flavor = "multi_thread")]
 async fn measures_the_real_speed_and_splits_it_between_lines() {
-    let server = start_server(80.0, 2_000_000, |bytes| format!("/garbage/{bytes}")).await;
+    let server = start_server(80.0, 50_000_000, |bytes| {
+        // Small, so that connections have to ask again and again.
+        format!("/garbage/{}", bytes.min(2_000_000))
+    })
+    .await;
     let (reports, events) = test(server, &[line(None), line(None)]).await;
     let speeds = |f: fn(&Report) -> f64| reports.iter().map(f).sum::<f64>();
     assert_close(
